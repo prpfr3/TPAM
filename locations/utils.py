@@ -1,13 +1,10 @@
-import folium
 import json
 import logging
 import osm2geojson
 import requests
 
 import concurrent.futures
-from django.utils import timezone
 
-from folium.plugins import FastMarkerCluster, MiniMap
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
 from django.urls import reverse, resolve
@@ -16,6 +13,7 @@ from django.db import connection
 from django.conf import settings
 from datetime import datetime
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 from storymaps.views import get_wikipedia_summary
 from shapely.geometry import shape, mapping
 
@@ -314,59 +312,11 @@ def fetch_route_locations(route):
     return results or None  # Return all collected results or None if no results
 
 
+def create_folium_map(
+    elrs, locations, base_location=None, height=650, width=1100, timeline=False
+):
 
-def create_folium_map(elrs, locations, base_location=None, height=650, width=1100, timeline=False):
-
-    current_date = f"{timezone.now().date().isoformat()}T00:00:00Z"
     bounding_box = None
-
-    m = folium.Map(
-        zoom_start=13,
-        location=[51.5072, -0.1276],
-        prefer_canvas=True,  # Draws markers on a single canvas instead of individual SVG elements
-        height=height,
-        width=width,
-        tiles=None,
-    )
-
-    # Route tile requests through the server so OSM receives the required headers.
-    tile_url = reverse("storymaps:proxy_tile", args=(0, 0, 0)).replace(
-        "/0/0/0/", "/{z}/{x}/{y}/"
-    )
-    folium.TileLayer(
-        tiles=tile_url,
-        attr=settings.MAP_TILE_ATTRIBUTION,
-        name="OpenStreetMap",
-        overlay=False,
-    ).add_to(m)
-
-    # folium.TileLayer(
-    #     "https://mapseries-tilesets.s3.amazonaws.com/25_inch/yorkshire/{z}/{x}/{y}.png",
-    #     attr="National Library of Scotland",
-    #     name="NLS 25inch",
-    #     overlay=True,
-    #     show=False,
-    # ).add_to(m)
-
-
-    # # OpenRailwayMap standard layer
-    # folium.TileLayer(
-    #     tiles="https://a.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png",
-    #     attr=(
-    #         'Data <a href="https://www.openstreetmap.org/copyright">'
-    #         '&copy; OpenStreetMap contributors</a>, Style: '
-    #         '<a href="https://creativecommons.org/licenses/by-sa/2.0/">'
-    #         'CC-BY-SA 2.0</a> '
-    #         '<a href="https://www.openrailwaymap.org/">OpenRailwayMap</a>'
-    #     ),
-    #     name="OpenRailwayMap - Standard",
-    #     min_zoom=2,
-    #     max_zoom=19,
-    #     overlay=True,
-    #     show=True,
-    #     control=True
-    # ).add_to(m)
-
 
     def format_date(date_str, fmt="%d-%m-%Y"):
         if not date_str:
@@ -385,11 +335,6 @@ def create_folium_map(elrs, locations, base_location=None, height=650, width=110
             (min(min_lat, lat), min(min_lon, lon)),
             (max(max_lat, lat), max(max_lon, lon)),
         ]
-
-    def timeline_dates(opened, closed, current_date=current_date):
-        start = f"{opened}T00:00:00Z" if opened else None
-        end = f"{closed}T00:00:00Z" if closed else current_date
-        return start, end
 
     def build_location_popup(loc):
         st_x, st_y = loc.get("st_x"), loc.get("st_y")
@@ -425,15 +370,7 @@ def create_folium_map(elrs, locations, base_location=None, height=650, width=110
             f"</div>"
         )
 
-        # Return popup HTML, formatted tooltip HTML, and timeline ISO dates
-        start_date, end_date = timeline_dates(loc.get("opened"), loc.get("closed"))
-
-        if not loc.get("opened"):
-            start_date = None
-        if not loc.get("closed"):
-            end_date = None
-
-        return popup_html, tooltip_html, display_name, start_date, end_date
+        return popup_html, tooltip_html
 
     def simplify_geojson_data(geojson_dict, tolerance=0.0005):
         """
@@ -471,12 +408,8 @@ def create_folium_map(elrs, locations, base_location=None, height=650, width=110
             return [truncate_coords(x, precision) for x in obj]
         return obj
 
-    # from .utils_unused import load_elr_layer
-    # load_elr_layer(m)  # Load the pre-built ELR layer from cache and add to the map
-
+    all_features = []
     if elrs:
-        all_features = []
-
         for elr in elrs:
             geojson_data = None
             if isinstance(elr, dict):
@@ -489,95 +422,268 @@ def create_folium_map(elrs, locations, base_location=None, height=650, width=110
                 continue
 
             try:
-                simplified = simplify_geojson_data(geojson_data, tolerance=0.00001) # tolerance not used in current implementation but kept for future use
+                simplified = simplify_geojson_data(
+                    geojson_data, tolerance=0.00001
+                )  # tolerance not used in current implementation but kept for future use
                 final_data = truncate_coords(simplified, precision=6)
                 all_features.extend(final_data.get("features", []))
             except Exception as e:
                 logger.error("Error processing ELR payload: %s", e, exc_info=True)
 
-        if all_features:
-            combined_geojson = {"type": "FeatureCollection", "features": all_features}
-
-            folium.GeoJson(
-                combined_geojson,
-                # The smoothing factor can be adjusted to control the level of simplification applied to the geometry. A higher value results in smoother lines, while a lower value retains more detail. That said on this code it appears to make no difference to the output so it is set to 1.0 for now.
-                smooth_factor=1.0,
-                style_function=lambda x: {
-                    "color": "#c94f1a",
-                    "weight": 3,
-                    "opacity": 0.7,
-                },
-                highlight_function=lambda x: {"weight": 6, "color": "yellow"},
-                name="Railway Network",
-            ).add_to(m)
-
-    if base_location and base_location.get("st_x") and base_location.get("st_y"):
+    base_feature = None
+    if (
+        base_location
+        and base_location.get("st_x") is not None
+        and base_location.get("st_y") is not None
+    ):
         base_coords = (base_location["st_y"], base_location["st_x"])
         bounding_box = extend_bounding_box(bounding_box, base_coords)
-        popup_html, tooltip_html, _, _, _ = build_location_popup(base_location)
+        popup_html, tooltip_html = build_location_popup(base_location)
 
-        folium.Marker(
-            location=base_coords,
-            icon=folium.Icon(color="red", icon="info-sign"),
-            tooltip=folium.Tooltip(
-                tooltip_html,
-                sticky=False,
-                direction="right",
-            ),
-            popup=folium.Popup(popup_html, max_width=2650),
-        ).add_to(m)
+        base_feature = {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [base_coords[1], base_coords[0]],
+            },
+            "properties": {
+                "popup_html": popup_html,
+                "tooltip_html": tooltip_html,
+            },
+        }
 
+    location_features = []
     if locations:
-        # 1. Build point_data with popup and tooltip included
-        point_data = []
         for loc in locations:
-            if not loc.get("st_x"):
+            if loc.get("st_x") is None or loc.get("st_y") is None:
                 continue
 
             coords = (loc["st_y"], loc["st_x"])
             bounding_box = extend_bounding_box(bounding_box, coords)
-
-            popup_html, tooltip_html, _, start_date, end_date = build_location_popup(loc)
-            point_data.append(
-                [
-                    truncate_coords(loc["st_y"]),  # row[0] - lat
-                    truncate_coords(loc["st_x"]),  # row[1] - lng
-                    popup_html,  # row[2] - popup
-                    tooltip_html,  # row[3] - tooltip
-                ]
+            popup_html, tooltip_html = build_location_popup(loc)
+            location_features.append(
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Point",
+                        "coordinates": [
+                            truncate_coords(loc["st_x"]),
+                            truncate_coords(loc["st_y"]),
+                        ],
+                    },
+                    "properties": {
+                        "popup_html": popup_html,
+                        "tooltip_html": tooltip_html,
+                    },
+                }
             )
 
-        # 2. Callback now reads popup/tooltip from row data
-        callback = """
-            function (row) {
-                var marker = L.circleMarker([row[0], row[1]], {
-                    radius: 6,
-                    fillColor: "#78491c",
-                    color: "white",
-                    weight: 1,
-                    fillOpacity: 0.8
-                });
-
-                if (row[2]) {
-                    marker.bindPopup(row[2], {maxWidth: 2650});
-                }
-
-                if (row[3]) {
-                marker.bindTooltip(row[3], {
-                    direction: 'right', // Opens to the right of the marker point
-                    offset: [15, -10],  // Adjusts position: [pixels right, pixels up]
-                    sticky: false       // Keeps it anchored relative to the marker, not mouse pointer
-                });
-            }
-
-                return marker;
-            };
-        """
-
-        m.add_child(FastMarkerCluster(point_data, name="Locations", callback=callback))
-
+    bounds = None
     if bounding_box:
-        m.fit_bounds(bounding_box)
+        (min_lat, min_lon), (max_lat, max_lon) = bounding_box
+        bounds = [[min_lon, min_lat], [max_lon, max_lat]]
 
-    folium.LayerControl().add_to(m)
-    return m._repr_html_()
+    map_data = {
+        "routes": {"type": "FeatureCollection", "features": all_features},
+        "locations": {"type": "FeatureCollection", "features": location_features},
+        "base_location": {
+            "type": "FeatureCollection",
+            "features": [base_feature] if base_feature else [],
+        },
+        "bounds": bounds,
+    }
+    map_data_json = json.dumps(map_data, ensure_ascii=True).replace(
+        "<", "\\u003c"
+    )
+    map_id = f"maplibre-{uuid4().hex}"
+    width_css = f"{width}px" if isinstance(width, (int, float)) else width
+    height_css = f"{height}px" if isinstance(height, (int, float)) else height
+
+    return f"""
+        <div id="{map_id}" class="maplibre-map" role="application"
+            aria-label="Interactive map"
+            style="width: 100%; max-width: {width_css}; height: {height_css}; margin: 0 auto;">
+        </div>
+        <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
+        <script>
+            (function () {{
+                const data = {map_data_json};
+                const map = new maplibregl.Map({{
+                    container: "{map_id}",
+                    style: "https://tiles.openfreemap.org/styles/liberty",
+                    center: [-0.1276, 51.5072],
+                    zoom: 13
+                }});
+                map.addControl(new maplibregl.NavigationControl());
+                map.addControl(new maplibregl.ScaleControl());
+                map.addControl(new maplibregl.AttributionControl({{
+                    customAttribution: '© <a href="https://openfreemap.org/">OpenFreeMap</a> ' +
+                        '© <a href="https://www.openmaptiles.org/">OpenMapTiles</a> ' +
+                        'Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                }}));
+                map.on("error", function (event) {{
+                    console.error("MapLibre map error:", event.error);
+                }});
+
+                map.on("load", function () {{
+                    if (data.bounds) {{
+                        map.fitBounds(data.bounds, {{ padding: 40, maxZoom: 14 }});
+                    }}
+
+                    let hoverPopup = null;
+                    function showTooltip(feature) {{
+                        map.getCanvas().style.cursor = "pointer";
+                        if (hoverPopup) hoverPopup.remove();
+                        hoverPopup = new maplibregl.Popup({{
+                            closeButton: false,
+                            closeOnClick: false,
+                            maxWidth: "280px"
+                        }})
+                            .setLngLat(feature.geometry.coordinates)
+                            .setHTML(feature.properties.tooltip_html)
+                            .addTo(map);
+                    }}
+                    function clearTooltip() {{
+                        map.getCanvas().style.cursor = "";
+                        if (hoverPopup) {{
+                            hoverPopup.remove();
+                            hoverPopup = null;
+                        }}
+                    }}
+
+                    if (data.routes.features.length) {{
+                        map.addSource("routes", {{ type: "geojson", data: data.routes }});
+                        map.addLayer({{
+                            id: "routes-line",
+                            type: "line",
+                            source: "routes",
+                            paint: {{
+                                "line-color": "#c94f1a",
+                                "line-width": 3,
+                                "line-opacity": 0.7
+                            }}
+                        }});
+                        map.on("mouseenter", "routes-line", function () {{
+                            map.getCanvas().style.cursor = "pointer";
+                            map.setPaintProperty("routes-line", "line-color", "yellow");
+                            map.setPaintProperty("routes-line", "line-width", 6);
+                        }});
+                        map.on("mouseleave", "routes-line", function () {{
+                            map.getCanvas().style.cursor = "";
+                            map.setPaintProperty("routes-line", "line-color", "#c94f1a");
+                            map.setPaintProperty("routes-line", "line-width", 3);
+                        }});
+                    }}
+
+                    if (data.locations.features.length) {{
+                        map.addSource("locations", {{
+                            type: "geojson",
+                            data: data.locations,
+                            cluster: true,
+                            clusterRadius: 45
+                        }});
+                        map.addLayer({{
+                            id: "locations-clusters",
+                            type: "circle",
+                            source: "locations",
+                            filter: ["has", "point_count"],
+                            paint: {{
+                                "circle-color": "#78491c",
+                                "circle-radius": ["step", ["get", "point_count"], 15, 20, 20, 50, 25],
+                                "circle-stroke-color": "#fff",
+                                "circle-stroke-width": 1
+                            }}
+                        }});
+                        map.addLayer({{
+                            id: "locations-cluster-count",
+                            type: "symbol",
+                            source: "locations",
+                            filter: ["has", "point_count"],
+                            layout: {{
+                                "text-field": ["get", "point_count_abbreviated"],
+                                "text-size": 12
+                            }},
+                            paint: {{ "text-color": "#fff" }}
+                        }});
+                        map.addLayer({{
+                            id: "locations-unclustered",
+                            type: "circle",
+                            source: "locations",
+                            filter: ["!", ["has", "point_count"]],
+                            paint: {{
+                                "circle-radius": 6,
+                                "circle-color": "#78491c",
+                                "circle-stroke-color": "#fff",
+                                "circle-stroke-width": 1,
+                                "circle-opacity": 0.8
+                            }}
+                        }});
+
+                        map.on("click", "locations-clusters", function (event) {{
+                            const features = map.queryRenderedFeatures(event.point, {{
+                                layers: ["locations-clusters"]
+                            }});
+                            const clusterId = features[0].properties.cluster_id;
+                            map.getSource("locations").getClusterExpansionZoom(
+                                clusterId,
+                                function (error, zoom) {{
+                                    if (error) {{
+                                        console.error("Could not expand map cluster:", error);
+                                        return;
+                                    }}
+                                    map.easeTo({{
+                                        center: features[0].geometry.coordinates,
+                                        zoom: zoom
+                                    }});
+                                }}
+                            );
+                        }});
+                        map.on("click", "locations-unclustered", function (event) {{
+                            const feature = event.features[0];
+                            new maplibregl.Popup({{ maxWidth: "530px" }})
+                                .setLngLat(feature.geometry.coordinates)
+                                .setHTML(feature.properties.popup_html)
+                                .addTo(map);
+                        }});
+                        map.on("mouseenter", "locations-unclustered", function (event) {{
+                            showTooltip(event.features[0]);
+                        }});
+                        map.on("mouseleave", "locations-unclustered", function () {{
+                            clearTooltip();
+                        }});
+                    }}
+
+                    if (data.base_location.features.length) {{
+                        map.addSource("base-location", {{
+                            type: "geojson",
+                            data: data.base_location
+                        }});
+                        map.addLayer({{
+                            id: "base-location-point",
+                            type: "circle",
+                            source: "base-location",
+                            paint: {{
+                                "circle-radius": 8,
+                                "circle-color": "#d62728",
+                                "circle-stroke-color": "#fff",
+                                "circle-stroke-width": 2
+                            }}
+                        }});
+                        map.on("mouseenter", "base-location-point", function (event) {{
+                            showTooltip(event.features[0]);
+                        }});
+                        map.on("mouseleave", "base-location-point", function () {{
+                            clearTooltip();
+                        }});
+                        map.on("click", "base-location-point", function (event) {{
+                            const feature = event.features[0];
+                            new maplibregl.Popup({{ maxWidth: "530px" }})
+                                .setLngLat(feature.geometry.coordinates)
+                                .setHTML(feature.properties.popup_html)
+                                .addTo(map);
+                        }});
+                    }}
+                }});
+            }})();
+        </script>
+    """

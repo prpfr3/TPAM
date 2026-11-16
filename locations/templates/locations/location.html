@@ -1,6 +1,7 @@
 ﻿{% extends "../mainmenu/base.html" %}
 
 {% block head %}
+<link href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css" rel="stylesheet">
 <style>
   .folium-map-wrapper {
     width: 100%;
@@ -133,7 +134,6 @@
                 <div class="folium-map-wrapper">
                     {% if map %}
                       {{map|safe}}
-                    <script script>{{map.script.render|safe}}</script>
                     {% else %}
                       <h4>No co-ordinate data available for this selection to generate the map</h4>
                     {% endif %}
