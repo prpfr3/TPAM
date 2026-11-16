@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 # locations/converters.py
 
+
 class WikipediaSlugConverter:
     # Accept:
     # - ASCII letters, digits
@@ -122,6 +123,7 @@ def osm_elr_fetch(elr, bbox):
     # Convert OSM json to Geojson. Warning ! The osm2geojson utility is still under development
     return osm2geojson.json2geojson(data)
 
+
 def _fetch_wiki_summary(slug: str) -> str:
     """Helper function to fetch Wikipedia summaries safely."""
     url = f"https://en.wikipedia.org/wiki/{slug}"
@@ -131,7 +133,10 @@ def _fetch_wiki_summary(slug: str) -> str:
         logger.error("Failed to fetch Wikipedia summary for %s: %s", url, e)
         return ""
 
-def generate_storymap(request, headline: str, text: str, locations: Optional[List[Dict[str, Any]]] = None) -> str:
+
+def generate_storymap(
+    request, headline: str, text: str, locations: Optional[List[Dict[str, Any]]] = None
+) -> str:
     """
     Generates a JSON storymap dictionary from headline, text, and location data.
     Uses ThreadPoolExecutor to fetch missing Wikipedia summaries in parallel.
@@ -141,10 +146,11 @@ def generate_storymap(request, headline: str, text: str, locations: Optional[Lis
 
     # 1. Pre-fetch Wikipedia summaries in parallel for locations missing notes
     wiki_cache = {}
-    
+
     # Use a set to deduplicate requests if multiple locations share the same wikislug
     slugs_to_fetch = {
-        loc["wikislug"] for loc in locations 
+        loc["wikislug"]
+        for loc in locations
         if not loc.get("notes") and loc.get("wikislug")
     }
 
@@ -153,22 +159,24 @@ def generate_storymap(request, headline: str, text: str, locations: Optional[Lis
         with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
             # Map futures to their respective slugs
             future_to_slug = {
-                executor.submit(_fetch_wiki_summary, slug): slug 
+                executor.submit(_fetch_wiki_summary, slug): slug
                 for slug in slugs_to_fetch
             }
-            
+
             # Collect results as they complete
             for future in concurrent.futures.as_completed(future_to_slug):
                 slug = future_to_slug[future]
                 wiki_cache[slug] = future.result()
 
     # 2. Initialize the slides list with the header slide
-    slides = [{
-        "location_line": "true",
-        "type": "overview",
-        "media": {"caption": "", "credit": "", "url": ""},
-        "text": {"headline": headline, "text": text},
-    }]
+    slides = [
+        {
+            "location_line": "true",
+            "type": "overview",
+            "media": {"caption": "", "credit": "", "url": ""},
+            "text": {"headline": headline, "text": text},
+        }
+    ]
 
     # 3. Build the location slides declaratively
     for loc in locations:
@@ -176,43 +184,45 @@ def generate_storymap(request, headline: str, text: str, locations: Optional[Lis
         wikislug = loc.get("wikislug")
         media_url = None
         raw_url = loc.get("media_url")
-    
+
         if raw_url:
             if raw_url.startswith("http://") or raw_url.startswith("https://"):
                 media_url = raw_url
             else:
                 # 1. Create the local path (e.g., "/media/uploads/image.jpg")
                 local_path = f"{settings.MEDIA_URL}{raw_url.lstrip('/')}"
-                
+
                 # print(f'{local_path=}')
                 # 2. Convert it to a fully qualified URL (e.g., "https://yoursite.com/media/uploads/image.jpg")
                 media_url = request.build_absolute_uri(local_path)
 
         # print(raw_url, media_url)
-        
+
         # Resolve the text: Use notes if available, otherwise check our prefetched cache
         slide_text = notes
         if not slide_text and wikislug:
             slide_text = wiki_cache.get(wikislug, "")
 
-        slides.append({
-            "background": {"url": ""},
-            "location": {
-                "lat": loc.get("st_y"),
-                "lon": loc.get("st_x"),
-                "notes": notes,
-                "zoom": "12",
-            },
-            "media": {
-                "caption": loc.get("media_caption"),
-                "credit": loc.get("media_credit"),
-                "url": media_url,
-            },
-            "text": {
-                "headline": loc.get("name") or None,
-                "text": slide_text or "",
+        slides.append(
+            {
+                "background": {"url": ""},
+                "location": {
+                    "lat": loc.get("st_y"),
+                    "lon": loc.get("st_x"),
+                    "notes": notes,
+                    "zoom": "12",
+                },
+                "media": {
+                    "caption": loc.get("media_caption"),
+                    "credit": loc.get("media_credit"),
+                    "url": media_url,
+                },
+                "text": {
+                    "headline": loc.get("name") or None,
+                    "text": slide_text or "",
+                },
             }
-        })
+        )
 
     tile_url = request.build_absolute_uri(
         reverse("storymaps:proxy_tile", args=(0, 0, 0))
@@ -239,6 +249,7 @@ def generate_storymap(request, headline: str, text: str, locations: Optional[Lis
         logger.error("Failed to serialize storymap to JSON: %s", e)
         # Return a safe fallback rather than crashing the calling view
         return json.dumps({"storymap": {"slides": []}})
+
 
 def execute_sql_nofieldnames(sql, parameters):
 
@@ -283,8 +294,7 @@ def format_tags_as_list(tags_dict):
 
 
 def fetch_route_locations(route):
-    """
-    """
+    """ """
     routemaps = route.wikipedia_routemaps.all()
 
     if not routemaps:

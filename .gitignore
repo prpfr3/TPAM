@@ -19,7 +19,6 @@ cert.*
 *.user
 *.userosscache
 *.sln.docstates
-*.sqlite3
 *.sqlite
 *.csv
 
