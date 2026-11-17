@@ -390,6 +390,8 @@ def create_folium_map(
         if "features" not in geojson_dict:
             return geojson_dict
 
+        simplified_geojson = dict(geojson_dict)
+        simplified_features = []
         for feature in geojson_dict["features"]:
             # Convert to Shapely object
             # geom = shape(feature["geometry"])
@@ -400,11 +402,14 @@ def create_folium_map(
 
             # OPTIMIZATION: Reduce the number of properties to just name and ref
             props = feature.get("properties", {})
-            feature["properties"] = {
+            simplified_feature = dict(feature)
+            simplified_feature["properties"] = {
                 "name": props.get("name") or props.get("ref") or "Unknown",
                 "ref": props.get("ref", ""),
             }
-        return geojson_dict
+            simplified_features.append(simplified_feature)
+        simplified_geojson["features"] = simplified_features
+        return simplified_geojson
 
     def truncate_coords(obj, precision=5):
         """
@@ -588,77 +593,41 @@ def create_folium_map(
                     if (data.locations.features.length) {{
                         map.addSource("locations", {{
                             type: "geojson",
-                            data: data.locations,
-                            cluster: true,
-                            clusterRadius: 45
+                            data: data.locations
                         }});
                         map.addLayer({{
-                            id: "locations-clusters",
+                            id: "locations-points",
                             type: "circle",
                             source: "locations",
-                            filter: ["has", "point_count"],
                             paint: {{
                                 "circle-color": "#78491c",
-                                "circle-radius": ["step", ["get", "point_count"], 15, 20, 20, 50, 25],
-                                "circle-stroke-color": "#fff",
-                                "circle-stroke-width": 1
-                            }}
-                        }});
-                        map.addLayer({{
-                            id: "locations-cluster-count",
-                            type: "symbol",
-                            source: "locations",
-                            filter: ["has", "point_count"],
-                            layout: {{
-                                "text-field": ["get", "point_count_abbreviated"],
-                                "text-size": 12
-                            }},
-                            paint: {{ "text-color": "#fff" }}
-                        }});
-                        map.addLayer({{
-                            id: "locations-unclustered",
-                            type: "circle",
-                            source: "locations",
-                            filter: ["!", ["has", "point_count"]],
-                            paint: {{
-                                "circle-radius": 6,
-                                "circle-color": "#78491c",
+                                "circle-radius": 7,
                                 "circle-stroke-color": "#fff",
                                 "circle-stroke-width": 1,
                                 "circle-opacity": 0.8
                             }}
                         }});
 
-                        map.on("click", "locations-clusters", function (event) {{
+                        map.on("click", "locations-points", function (event) {{
                             const features = map.queryRenderedFeatures(event.point, {{
-                                layers: ["locations-clusters"]
+                                layers: ["locations-points"]
                             }});
-                            const clusterId = features[0].properties.cluster_id;
-                            map.getSource("locations").getClusterExpansionZoom(
-                                clusterId,
-                                function (error, zoom) {{
-                                    if (error) {{
-                                        console.error("Could not expand map cluster:", error);
-                                        return;
-                                    }}
-                                    map.easeTo({{
-                                        center: features[0].geometry.coordinates,
-                                        zoom: zoom
-                                    }});
-                                }}
-                            );
-                        }});
-                        map.on("click", "locations-unclustered", function (event) {{
-                            const feature = event.features[0];
+                            if (!features.length) return;
+                            const popupHtml = features
+                                .map(function (feature) {{
+                                    return feature.properties.popup_html;
+                                }})
+                                .filter(Boolean)
+                                .join("<hr>");
                             new maplibregl.Popup({{ maxWidth: "530px" }})
-                                .setLngLat(feature.geometry.coordinates)
-                                .setHTML(feature.properties.popup_html)
+                                .setLngLat(features[0].geometry.coordinates)
+                                .setHTML(popupHtml)
                                 .addTo(map);
                         }});
-                        map.on("mouseenter", "locations-unclustered", function (event) {{
+                        map.on("mouseenter", "locations-points", function (event) {{
                             showTooltip(event.features[0]);
                         }});
-                        map.on("mouseleave", "locations-unclustered", function () {{
+                        map.on("mouseleave", "locations-points", function () {{
                             clearTooltip();
                         }});
                     }}
@@ -692,6 +661,70 @@ def create_folium_map(
                                 .setHTML(feature.properties.popup_html)
                                 .addTo(map);
                         }});
+                    }}
+
+                    const layerControlElement = document.createElement("div");
+                    layerControlElement.className =
+                        "maplibregl-ctrl maplibregl-ctrl-group";
+                    const layerControlButton = document.createElement("button");
+                    layerControlButton.type = "button";
+                    layerControlButton.textContent = "Layers";
+                    layerControlButton.title = "Choose map layers";
+                    layerControlButton.setAttribute("aria-label", "Choose map layers");
+                    layerControlButton.setAttribute("aria-expanded", "false");
+                    layerControlButton.style.cssText = "width: auto; padding: 0 10px;";
+                    const layerMenu = document.createElement("div");
+                    layerMenu.style.cssText =
+                        "display: none; padding: 8px 10px; min-width: 150px; font-size: 13px;";
+                    layerControlButton.addEventListener("click", function () {{
+                        const isOpen = layerMenu.style.display === "none";
+                        layerMenu.style.display = isOpen ? "block" : "none";
+                        layerControlButton.setAttribute("aria-expanded", String(isOpen));
+                    }});
+                    layerControlElement.appendChild(layerControlButton);
+                    layerControlElement.appendChild(layerMenu);
+
+                    const layerControlTitle = document.createElement("strong");
+                    layerControlTitle.textContent = "Map layers";
+                    layerMenu.appendChild(layerControlTitle);
+                    let hasSelectableLayers = false;
+
+                    function addLayerToggle(labelText, layerId) {{
+                        if (!map.getLayer(layerId)) return;
+                        const label = document.createElement("label");
+                        label.style.cssText =
+                                "display: flex; align-items: center; gap: 6px; margin-top: 6px; cursor: pointer;";
+                        const checkbox = document.createElement("input");
+                        checkbox.type = "checkbox";
+                        checkbox.checked = true;
+                        checkbox.addEventListener("change", function () {{
+                                map.setLayoutProperty(
+                                    layerId,
+                                    "visibility",
+                                    checkbox.checked ? "visible" : "none"
+                                );
+                        }});
+                        label.appendChild(checkbox);
+                        label.appendChild(document.createTextNode(labelText));
+                        layerMenu.appendChild(label);
+                        hasSelectableLayers = true;
+                    }}
+
+                    addLayerToggle("Railway Network", "routes-line");
+                    addLayerToggle(
+                        "Locations (" + data.locations.features.length + ")",
+                        "locations-points"
+                    );
+                    addLayerToggle("Base location", "base-location-point");
+                    if (hasSelectableLayers) {{
+                        map.addControl({{
+                                onAdd: function () {{
+                                    return layerControlElement;
+                                }},
+                                onRemove: function () {{
+                                    layerControlElement.remove();
+                                }}
+                        }}, "top-right");
                     }}
                 }});
             }})();

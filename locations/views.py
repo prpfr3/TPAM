@@ -3,6 +3,7 @@ import urllib
 import folium
 
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, TemplateView
@@ -622,75 +623,50 @@ class RegionalMapSelectView(RegionSelectView):
     redirect_view_name = "locations:regional_map"
 
 
-def regional_map(request, geo_area):
+REGIONAL_MAP_DATA_CACHE_KEY = "regional_map_data_v1"
+REGIONAL_MAP_DATA_CACHE_TIMEOUT = 24 * 60 * 60
 
-    # Calculate the boundary box from the Region Geometry
-    sql = """SELECT ST_XMin(geometry), ST_YMin(geometry), ST_XMax(geometry), ST_YMax(geometry),
-    ST_Y(ST_CENTROID(geometry)), ST_X(ST_CENTROID(geometry))
-    FROM public."locations_ukarea" WHERE "ITL121NM" = %s;"""
-    ukarea_bounds = execute_sql(sql, [geo_area])
 
-    west = ukarea_bounds[0]["st_xmin"]
-    south = ukarea_bounds[0]["st_ymin"]
-    east = ukarea_bounds[0]["st_xmax"]
-    north = ukarea_bounds[0]["st_ymax"]
-
-    elrs = None
-
-    sql = """
-        SELECT *
-        FROM public."locations_elr"
-        WHERE ST_Intersects(
-            ST_GeomFromGeoJSON((geojson->'features'->0->'geometry')::text),
-            ST_MakeEnvelope(%s, %s, %s, %s, 4326)
-        )
-    """
-
-    elrs = execute_sql(sql, [west, south, east, north])
+def _load_regional_map_data():
+    elrs = execute_sql(
+        'SELECT geojson FROM public."locations_elr" WHERE geojson IS NOT NULL', []
+    )
 
     for elr in elrs:
         if isinstance(elr.get("geojson"), str):
             elr["geojson"] = json.loads(elr["geojson"])
 
-    locations = None
-
-    # Use this SQL query to get ALL locations, regardless of whether they are within the bounding box or not
     sql = """
-    SELECT 
-        a."id", a."wikiname", a."wikislug", a."name",
-        ST_Y(ST_CENTROID(a.geometry)),
-        ST_X(ST_CENTROID(a.geometry)),
-        a."media_url"
-    FROM
-        public."locations_location" AS a
+        SELECT
+            a."id", a."wikiname", a."wikislug", a."name",
+            ST_Y(ST_CENTROID(a.geometry)),
+            ST_X(ST_CENTROID(a.geometry)),
+            a."media_url"
+        FROM public."locations_location" AS a
     """
 
-    # Use this SQL query to get ONLY locations that are within the bounding box defined by the UK area
-    sql = """
-    SELECT 
-        a."id", a."wikiname", a."wikislug", a."name",
-        ST_Y(ST_CENTROID(a.geometry)),
-        ST_X(ST_CENTROID(a.geometry)),
-        a."media_url"
-    FROM
-        public."locations_location" AS a 
-    JOIN
-        (SELECT ST_MakeEnvelope(%s, %s, %s, %s, 4326) AS geometry) AS b
-    ON
-        ST_Intersects(a.geometry, b.geometry);
-    """
+    locations = execute_sql(sql, [])
+    return elrs, locations
 
-    locations = execute_sql(sql, [west, south, east, north])
+
+def regional_map(request, geo_area):
+    # Keep geo_area for existing URLs, but do not filter the map by region.
+    elrs, locations = cache.get_or_set(
+        REGIONAL_MAP_DATA_CACHE_KEY,
+        _load_regional_map_data,
+        timeout=REGIONAL_MAP_DATA_CACHE_TIMEOUT,
+    )
 
     import timeit
     start_time = timeit.default_timer()
+    map_html = None
     if locations or elrs:
         map_html = create_folium_map(elrs, locations, timeline=False)
 
     end_time = timeit.default_timer()
     print(f"Time taken to create map: {end_time - start_time}")
 
-    title = f"UK {geo_area} Region"
+    title = "All Locations and ELRs"
     context = {"map": map_html, "title": title}
     return render(request, "locations/folium_map.html", context)
 
