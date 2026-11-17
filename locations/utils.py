@@ -529,6 +529,13 @@ def create_folium_map(
                     center: [-0.1276, 51.5072],
                     zoom: 13
                 }});
+                if (data.bounds) {{
+                    map.fitBounds(data.bounds, {{
+                        padding: 40,
+                        maxZoom: 14,
+                        animate: false
+                    }});
+                }}
                 map.addControl(new maplibregl.NavigationControl());
                 map.addControl(new maplibregl.ScaleControl());
                 map.addControl(new maplibregl.AttributionControl({{
@@ -541,10 +548,6 @@ def create_folium_map(
                 }});
 
                 map.on("load", function () {{
-                    if (data.bounds) {{
-                        map.fitBounds(data.bounds, {{ padding: 40, maxZoom: 14 }});
-                    }}
-
                     let hoverPopup = null;
                     function showTooltip(feature) {{
                         map.getCanvas().style.cursor = "pointer";

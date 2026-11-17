@@ -3,7 +3,6 @@ import urllib
 import folium
 
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, TemplateView
@@ -623,39 +622,52 @@ class RegionalMapSelectView(RegionSelectView):
     redirect_view_name = "locations:regional_map"
 
 
-REGIONAL_MAP_DATA_CACHE_KEY = "regional_map_data_v1"
-REGIONAL_MAP_DATA_CACHE_TIMEOUT = 24 * 60 * 60
-
-
-def _load_regional_map_data():
-    elrs = execute_sql(
-        'SELECT geojson FROM public."locations_elr" WHERE geojson IS NOT NULL', []
+def regional_map(request, geo_area):
+    bounds_sql = """
+        SELECT
+            ST_XMin(geometry) AS west,
+            ST_YMin(geometry) AS south,
+            ST_XMax(geometry) AS east,
+            ST_YMax(geometry) AS north
+        FROM public."locations_ukarea"
+        WHERE "ITL121NM" = %s;
+    """
+    region_bounds = execute_sql(bounds_sql, [geo_area])
+    bounds = region_bounds[0]
+    west, south, east, north = (
+        bounds["west"],
+        bounds["south"],
+        bounds["east"],
+        bounds["north"],
     )
+
+    elrs_sql = """
+        SELECT geojson
+        FROM public."locations_elr"
+        WHERE ST_Intersects(
+            ST_GeomFromGeoJSON((geojson->'features'->0->'geometry')::text),
+            ST_MakeEnvelope(%s, %s, %s, %s, 4326)
+        )
+    """
+    elrs = execute_sql(elrs_sql, [west, south, east, north])
 
     for elr in elrs:
         if isinstance(elr.get("geojson"), str):
             elr["geojson"] = json.loads(elr["geojson"])
 
-    sql = """
+    locations_sql = """
         SELECT
             a."id", a."wikiname", a."wikislug", a."name",
             ST_Y(ST_CENTROID(a.geometry)),
             ST_X(ST_CENTROID(a.geometry)),
             a."media_url"
         FROM public."locations_location" AS a
+        JOIN (
+            SELECT ST_MakeEnvelope(%s, %s, %s, %s, 4326) AS geometry
+        ) AS b
+        ON ST_Intersects(a.geometry, b.geometry);
     """
-
-    locations = execute_sql(sql, [])
-    return elrs, locations
-
-
-def regional_map(request, geo_area):
-    # Keep geo_area for existing URLs, but do not filter the map by region.
-    elrs, locations = cache.get_or_set(
-        REGIONAL_MAP_DATA_CACHE_KEY,
-        _load_regional_map_data,
-        timeout=REGIONAL_MAP_DATA_CACHE_TIMEOUT,
-    )
+    locations = execute_sql(locations_sql, [west, south, east, north])
 
     import timeit
     start_time = timeit.default_timer()
@@ -666,7 +678,7 @@ def regional_map(request, geo_area):
     end_time = timeit.default_timer()
     print(f"Time taken to create map: {end_time - start_time}")
 
-    title = "All Locations and ELRs"
+    title = f"UK {geo_area} Region"
     context = {"map": map_html, "title": title}
     return render(request, "locations/folium_map.html", context)
 
