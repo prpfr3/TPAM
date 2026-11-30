@@ -11,6 +11,7 @@ from django.http import HttpResponse
 from django.contrib.gis.db.models.functions import Centroid, AsGeoJSON
 from django.contrib.gis.measure import D
 from django.conf import settings
+from brmsra.models import BRMPhotos
 
 from notes.models import Reference
 from mainmenu.views import pagination
@@ -24,6 +25,29 @@ from django.contrib.contenttypes.models import ContentType
 # This speeds up the route events retrieval significantly
 route_content_type = ContentType.objects.get_for_model(Route)
 location_content_type = ContentType.objects.get_for_model(Location)
+
+BRMSRA_PHOTO_BASE_URL = (
+    "https://www.bluebell-railway-museum.co.uk/archive/photos2"
+)
+
+
+def _brmsra_photo_url(reference_number):
+    reference_number = str(reference_number).zfill(6)
+    return (
+        f"{BRMSRA_PHOTO_BASE_URL}/"
+        f"{reference_number[:3]}/{reference_number[3:]}.jpg"
+    )
+
+
+def _nls_map_urls(latitude, longitude):
+    if latitude is None or longitude is None:
+        return None, None
+
+    base_url = "https://maps.nls.uk/geo/explore/print/"
+    return (
+        f"{base_url}#zoom=17&lat={latitude}&lon={longitude}&layers=168&b=5",
+        f"{base_url}#zoom=17&lat={latitude}&lon={longitude}&layers=173&b=5",
+    )
 
 
 # CODE FOR ORM IN FOLIUM MAPS
@@ -165,15 +189,7 @@ def location_by_slug(request, slug):
 
     if has_coords:
         location_map_html = build_location_map(id=location.id)
-        nls_url = (
-            f"https://maps.nls.uk/geo/explore/print/"
-            f"#zoom=17&lat={y}&lon={x}&layers=168&b=5"
-        )
-
-        nls_url_1944_1973 = (
-            f"https://maps.nls.uk/geo/explore/print/"
-            f"#zoom=17&lat={y}&lon={x}&layers=173&b=5"
-        )
+        nls_url, nls_url_1944_1973 = _nls_map_urls(y, x)
     else:
         nls_url = None
         nls_url_1944_1973 = None
@@ -239,6 +255,12 @@ def build_location_map(id):
         "notes": s(getattr(location, "notes", "")),
         "st_x": location.geometry.centroid.x if getattr(location, "geometry", None) else None,
         "st_y": location.geometry.centroid.y if getattr(location, "geometry", None) else None,
+        "photo_urls": [
+            _brmsra_photo_url(reference_number)
+            for reference_number in location.brmphotos.order_by(
+                "reference_number"
+            ).values_list("reference_number", flat=True)
+        ],
     }
 
     # -------------------------
@@ -647,8 +669,9 @@ def regional_map(request, geo_area):
         WHERE ST_Intersects(
             ST_GeomFromGeoJSON((geojson->'features'->0->'geometry')::text),
             ST_MakeEnvelope(%s, %s, %s, %s, 4326)
-        )
+       )
     """
+
     elrs = execute_sql(elrs_sql, [west, south, east, north])
 
     for elr in elrs:
@@ -667,6 +690,7 @@ def regional_map(request, geo_area):
         ) AS b
         ON ST_Intersects(a.geometry, b.geometry);
     """
+
     locations = execute_sql(locations_sql, [west, south, east, north])
 
     import timeit
@@ -682,6 +706,100 @@ def regional_map(request, geo_area):
     context = {"map": map_html, "title": title}
     return render(request, "locations/folium_map.html", context)
 
+def southern_railways_area_map(request):
+
+    elrs_sql = """
+        SELECT geojson
+        FROM public."locations_elr"
+        WHERE ST_Intersects(
+            ST_GeomFromGeoJSON((geojson->'features'->0->'geometry')::text),
+            ST_MakeEnvelope(
+                -4.937,   -- Padstow longitude (west boundary)
+                -90.0,    -- South Pole (south boundary)
+                180.0,    -- eastern limit
+                51.517,   -- Holborn Viaduct latitude (north boundary)
+                4326
+            )
+        )
+    """
+    elrs = execute_sql(elrs_sql, [])
+
+    for elr in elrs:
+        if isinstance(elr.get("geojson"), str):
+            elr["geojson"] = json.loads(elr["geojson"])
+
+    locations_sql = """
+        SELECT
+            a."id",
+            a."name",
+            a."wikiname",
+            a."wikislug",
+            a."disused_stations_slug",
+            a."postcode",
+            a."atcocode",
+            a."tiploccode",
+            a."crscode",
+            a."easting",
+            a."northing",
+            '' AS "opened",
+            '' AS "closed",
+            a."media_url",
+            a."notes",
+            ST_X(ST_CENTROID(a.geometry)) AS "st_x",
+            ST_Y(ST_CENTROID(a.geometry)) AS "st_y"
+        FROM public."locations_location" AS a
+        JOIN (
+            SELECT ST_MakeEnvelope(
+                    -4.937,   -- Padstow longitude (west boundary)
+                    -90.0,    -- South Pole (south boundary)
+                    180.0,    -- eastern limit
+                    51.517,   -- Holborn Viaduct latitude (north boundary)
+                    4326
+                ) AS geometry
+        ) AS b
+        ON ST_Intersects(a.geometry, b.geometry);
+    """
+
+    locations = execute_sql(locations_sql, [])
+    if locations:
+        photo_references = (
+            BRMPhotos.objects.filter(
+                location_id__in=[location["id"] for location in locations]
+            )
+            .order_by("reference_number")
+            .values_list("location_id", "reference_number")
+        )
+        photo_urls_by_location = {}
+        for location_id, reference_number in photo_references:
+            photo_urls_by_location.setdefault(location_id, []).append(
+                _brmsra_photo_url(reference_number)
+            )
+        for location in locations:
+            location["photo_urls"] = photo_urls_by_location.get(location["id"], [])
+            location["nls_url"], location["nls_url_1944_1973"] = _nls_map_urls(
+                location["st_y"], location["st_x"]
+            )
+
+    import timeit
+    start_time = timeit.default_timer()
+    map_html = None
+    if locations or elrs:
+        map_html = create_folium_map(
+            elrs,
+            locations,
+            timeline=False,
+            highlight_locations_on_click=True,
+            location_details_on_click=True,
+            initial_center=(-1.8, 51.07),
+            initial_zoom=8,
+        )
+
+    end_time = timeit.default_timer()
+    print(f"Time taken to create map: {end_time - start_time}")
+
+    title = f"Southern Railways Area Map"
+    context = {"map": map_html, "title": title}
+    return render(request, "locations/folium_map.html", context)
 
 def elrs(request):
     errors = None

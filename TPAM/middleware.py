@@ -1,6 +1,6 @@
 from django.conf import settings
 from django.shortcuts import redirect
-from django.urls import reverse, NoReverseMatch
+from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 
 
 class LoginRequiredMiddleware:
@@ -15,11 +15,17 @@ class LoginRequiredMiddleware:
             except NoReverseMatch:
                 login_url = settings.LOGIN_URL
 
-            # Allow access to storymap URLs for testing
+            try:
+                view_name = resolve(request.path).view_name
+            except Resolver404:
+                view_name = None
+
+            # Storymaps and the Southern Railways map are public.
             if (
                 not request.path.startswith(login_url)
                 and not request.path.startswith(settings.STATIC_URL)
                 and not request.path.startswith("/storymaps/")
+                and view_name != "locations:southern_railways_area_map"
             ):
                 return redirect(f"{login_url}?next={request.path}")
         return self.get_response(request)

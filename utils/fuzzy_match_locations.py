@@ -3,6 +3,7 @@
 
 Example:
     python utils/fuzzy_match_locations.py input.csv output.csv --input-column Location
+    python utils/fuzzy_match_locations.py "C:\\Users\\paulf\\OneDrive\\Documents\\Bluebell Railway\\Southern Railway Archive\\2611SRA IM all.csv" output.csv --input-column Location
 """
 
 import argparse
@@ -80,15 +81,27 @@ def read_csv_rows(input_path: Path):
 
 def load_location_names() -> Tuple[List[str], dict]:
     records = []
-    for name, wikiname, slug in Location.objects.exclude(name__isnull=True).values_list("name", "wikiname", "slug"):
+    locations = Location.objects.exclude(name__isnull=True).values_list(
+        "name", "wikiname", "slug", "RCH_StopsGB_Place", "geometry"
+    )
+    for name, wikiname, slug, place, geometry in locations:
+        details = {
+            "slug": slug or "",
+            "place": str(place or "").strip(),
+            "latitude": "",
+            "longitude": "",
+        }
+        # if geometry is not None and hasattr(geometry, "x") and hasattr(geometry, "y"):
+        #     details["latitude"] = geometry.y
+        #     details["longitude"] = geometry.x
         name_value = str(name or "").strip()
         wiki_value = str(wikiname or "").strip()
         if name_value:
-            records.append((name_value, slug or ""))
+            records.append((name_value, details))
         if wiki_value:
-            records.append((wiki_value, slug or ""))
+            records.append((wiki_value, details))
     names = [name for name, _ in records]
-    lookup = {name.lower(): slug for name, slug in records}
+    lookup = {name.lower(): details for name, details in records}
     return names, lookup
 
 
@@ -126,10 +139,9 @@ def process_csv(input_path: str, output_path: str, input_column: str, output_col
     input_column_index = normalized_headers.index(normalized_input_column)
 
     fieldnames = list(headers)
-    if output_column in fieldnames:
-        fieldnames.remove(output_column)
-    if score_column in fieldnames:
-        fieldnames.remove(score_column)
+    for column in (output_column, score_column, place_column, latitude_column, longitude_column):
+        if column in fieldnames:
+            fieldnames.remove(column)
 
     fieldnames.extend([output_column, score_column, place_column, latitude_column, longitude_column])
 

@@ -6,8 +6,24 @@ from .forms import *
 
 @admin.register(BRMPhotos)
 class BRMPhotosAdmin(admin.ModelAdmin):
-    list_display = ["reference_number", "company", "lococlass", "number", "location"]
-    search_fields = ["reference_number", "company", "lococlass", "number", "location"]
+    list_display = [
+        "reference_number",
+        "company",
+        "lococlass",
+        "number",
+        "location",
+        "location_name",
+    ]
+    search_fields = [
+        "reference_number",
+        "company",
+        "lococlass",
+        "number",
+        "location_name",
+        "location__name",
+        "location__wikiname",
+    ]
+    autocomplete_fields = ["location"]
     ordering = ("reference_number",)
 
 

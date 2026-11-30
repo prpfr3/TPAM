@@ -31,7 +31,7 @@ def load_elr_layer(map):
             "opacity": 0.7,
         },
         highlight_function=lambda x: {"weight": 6, "color": "yellow"},
-        name="Railway Network",
+        name="Routes",
     ).add_to(map)
 
 

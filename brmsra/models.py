@@ -29,27 +29,32 @@ class BRMPlans(models.Model):
 
 class BRMPhotos(models.Model):
 
-    reference_number = models.IntegerField()
-    key = models.CharField(max_length=100, default=None, blank=True, null=True)
-    company = models.CharField(max_length=50, default=None, blank=True, null=True)
+    reference_number = models.CharField(max_length=20)
+    sort_date = models.CharField(max_length=100, default=None, blank=True, null=True)
+    title = models.CharField(max_length=500, default=None, blank=True, null=True)
+    description = models.TextField(default=None, blank=True, null=True)
+    tags = models.CharField(max_length=500, default=None, blank=True, null=True)
+    company = models.CharField(max_length=100, default=None, blank=True, null=True)
     lococlass = models.CharField(max_length=100, default=None, blank=True, null=True)
     number = models.CharField(max_length=100, default=None, blank=True, null=True)
     date = models.CharField(max_length=100, default=None, blank=True, null=True)
-    date = models.CharField(max_length=100, default=None, blank=True, null=True)
-    number = models.CharField(max_length=100, default=None, blank=True, null=True)
     name = models.CharField(max_length=100, default=None, blank=True, null=True)
-    location = models.CharField(max_length=100, default=None, blank=True, null=True)
+    location_name = models.CharField(
+        max_length=100, default=None, blank=True, null=True
+    )
+    location = models.ForeignKey(
+        "locations.Location",
+        related_name="brmphotos",
+        on_delete=models.SET_NULL,
+        default=None,
+        blank=True,
+        null=True,
+    )
     train_working = models.CharField(
         max_length=1000, default=None, blank=True, null=True
     )
-    other_information = models.CharField(
-        max_length=1000, default=None, blank=True, null=True
-    )
+    other_information = models.TextField(default=None, blank=True, null=True)
     photographer = models.CharField(max_length=100, default=None, blank=True, null=True)
-    photographer_ref = models.CharField(
-        max_length=100, default=None, blank=True, null=True
-    )
-    sort_date = models.CharField(max_length=100, default=None, blank=True, null=True)
     day_of_week = models.CharField(max_length=100, default=None, blank=True, null=True)
     holiday = models.CharField(max_length=100, default=None, blank=True, null=True)
     created = models.DateTimeField(auto_now_add=True)
@@ -60,4 +65,7 @@ class BRMPhotos(models.Model):
         db_table = 'notes_brmphotos'
 
     def __str__(self):
-        return f"{self.reference_number} {self.lococlass} @ {self.location}"# Create your models here.
+        return (
+            f"{self.reference_number} {self.lococlass} @ "
+            f"{self.location or self.location_name}"
+        )

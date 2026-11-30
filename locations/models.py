@@ -478,10 +478,15 @@ class LocationHistoricEvent(models.Model):
         allowed = ContentType.objects.filter(
             app_label="locations", model__in=["location", "route"]
         )
-        if self.content_type_id and not allowed.filter(pk=self.content_type_id).exists():
-            raise ValidationError({
-                "content_type": "Invalid content type. Allowed types: Location, Route."
-            })
+        if (
+            self.content_type_id
+            and not allowed.filter(pk=self.content_type_id).exists()
+        ):
+            raise ValidationError(
+                {
+                    "content_type": "Invalid content type. Allowed types: Location, Route."
+                }
+            )
 
     def __str__(self):
         return f"{self.event_type.label}: {self.description or ''}"

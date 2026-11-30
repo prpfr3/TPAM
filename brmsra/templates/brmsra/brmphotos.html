@@ -1,0 +1,60 @@
+﻿{% extends "../mainmenu/base.html" %}
+
+{% load static %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'brmsra/customstyles.css' %}">}
+
+{% endblock %}
+
+{% block content %}
+
+  <div class="container-fluid"></div>
+
+    <div class="row">
+      <div class=" col-md-4 col-lg-4 col-xl-4">
+        <h1 class="text-primary text-center">Bluebell Museum - Southern Railways Archive Photos</h1>
+      </div>
+
+      <div class="col-md-4 col-lg-4 col-xl-4">
+        <div class="text-left">
+          <form method='POST' action="" enctype="multipart/form-data">
+            {% csrf_token %}
+            {{ selection_criteria }}
+            <input type="submit" class="btn btn-primary" name="submit_input" value="Submit">
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="album py-4 bg-light">
+      <div class="container brmphotos-container">
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-md-4 g-2">
+          {% for photo in queryset  %}
+            <div class="col">
+              <div class="card text-center shadow-sm h-100">
+
+                <a href="{% url 'brmsra:brmphoto' photo.id %}" class="card-img-wrapper">
+                  {% with photo_id=photo.id|stringformat:"06d" %}
+                    <img id="photoImage" src="https://www.bluebell-railway-museum.co.uk/archive/photos2/{{ photo_id|slice:'0:3' }}/{{ photo_id|slice:'3:6' }}.jpg" alt="">
+                  {% endwith %}
+                </a>
+
+                <div class="card-body">
+                  <p class="card-text">
+                    {% if photo.reference_number %}
+                      Ref.{{ photo.reference_number }}
+                    {% endif %} 
+                    {{ photo.location|default:photo.location_name }}
+                    {{photo.photographer}}</p>
+                </div>
+              </div>
+            </div><!--col-->            
+          {% endfor %}
+        </div><!--row-->
+      </div><!--container-->
+    </div><!--album-->
+  </div><!-- container fluid-->
+
+  {% include "mainmenu/pagination.html" with page=queryset %}
+
+{% endblock content %}

@@ -47,6 +47,7 @@ class Reference(models.Model):
     TYPE_MYPHOTO = 6
     TYPE_WEBPAGE = 7
     TYPE_GOVUK_ACT = 8
+    TYPE_BRMSRA_PHOTO = 9
 
     REFERENCE_TYPE = (
         (TYPE_BOOK, "Book"),
@@ -57,6 +58,7 @@ class Reference(models.Model):
         (TYPE_VIDEO, "Video"),
         (TYPE_MYSIGHTING, "MySighting"),
         (TYPE_MYPHOTO, "Redundant"),
+        (TYPE_BRMSRA_PHOTO, "BRMSRA Photo"),
     )
 
     JANUARY = 1
