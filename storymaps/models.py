@@ -20,7 +20,7 @@ class SlideHeader(models.Model):
     media_caption = models.CharField(max_length=100, blank=True, null=True)
     media_credit = models.CharField(max_length=200, blank=True, null=True)
     media_url = models.URLField(blank=True, null=True, max_length=300)
-    text_headline = models.CharField(max_length=200, blank=True, null=True)
+    title = models.CharField(max_length=200, blank=True, null=True)
     post_fk = models.ForeignKey(
         Post, on_delete=models.SET_NULL, blank=True, null=True, default=None
     )
@@ -29,11 +29,11 @@ class SlideHeader(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = custom_slugify(self.text_headline).replace("-", "_")
+            self.slug = custom_slugify(self.title).replace("-", "_")
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return self.text_headline
+        return self.title
 
 
 class TimelineSlideHeader(models.Model):
@@ -48,18 +48,18 @@ class TimelineSlideHeader(models.Model):
     media_caption = models.CharField(max_length=110, blank=True, default="")
     media_credit = models.CharField(max_length=200, blank=True, default="")
     media_url = models.URLField(null=True, blank=True, default="", max_length=300)
-    text_headline = models.CharField(max_length=200, blank=True, null=True)
+    title = models.CharField(max_length=200, blank=True, null=True)
     text_text = models.TextField(blank=True, null=True)
     type = models.CharField(default="overview", max_length=20)
     wikipedia_name = models.CharField(max_length=1000, blank=True, default="")
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = custom_slugify(self.text_headline).replace("-", "_")
+            self.slug = custom_slugify(self.title).replace("-", "_")
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return self.text_headline
+        return self.title
 
 
 class CarouselHeader(models.Model):
@@ -90,6 +90,7 @@ class CarouselHeader(models.Model):
 
 
 class Slide(models.Model):
+    title = models.CharField(max_length=200, blank=True, null=True)
     slideheader = models.ManyToManyField(
         SlideHeader, through="Slidepack", related_name="slidepack_slide"
     )
@@ -103,15 +104,21 @@ class Slide(models.Model):
         through="Carouselpack",
         related_name="carousel_pack_slide",
     )
-    background = models.URLField(blank=True, null=True, max_length=300)
+    background_media_url = models.ImageField(
+        blank=True, null=True, upload_to="slide_media/", max_length=400
+    )
+    background_media_caption = models.CharField(max_length=100, blank=True, null=True)
+    background_media_credit = models.CharField(max_length=200, blank=True, null=True)
     northing = models.FloatField(blank=True, null=True)
     easting = models.FloatField(blank=True, null=True)
     zoom = models.SmallIntegerField(default=12)
-    media_caption = models.CharField(max_length=100, blank=True, null=True)
-    media_credit = models.CharField(max_length=200, blank=True, null=True)
-    media_url = models.URLField(blank=True, null=True, max_length=400)
-    text_headline = models.CharField(max_length=200, blank=True, null=True)
-    notes = models.TextField(blank=True, null=True)
+    foreground_media_caption = models.CharField(max_length=100, blank=True, null=True)
+    foreground_media_credit = models.CharField(max_length=200, blank=True, null=True)
+    foreground_media_url = models.ImageField(
+        blank=True, null=True, upload_to="slide_media/", max_length=400
+    )
+    text = models.TextField(blank=True, null=True)
+    speaker_notes = models.TextField(blank=True, null=True)
     post_fk = models.ForeignKey(
         Post, on_delete=models.SET_NULL, blank=True, null=True, default=None
     )
@@ -130,7 +137,7 @@ class Slide(models.Model):
     )
 
     def __str__(self):
-        return self.text_headline
+        return self.title
 
 
 class Slidepack(models.Model):

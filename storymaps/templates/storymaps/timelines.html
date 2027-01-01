@@ -5,7 +5,7 @@
 {% block content %}
 <h1 class="text-primary text-center">StoryTimelines</h1>
     {% for timeline in timelines %}
-      <h2><a href="{% url 'storymaps:timeline' timeline.slug %}">{{timeline.text_headline}}</a></h2>
+      <h2><a href="{% url 'storymaps:timeline' timeline.slug %}">{{timeline.title}}</a></h2>
     {% empty %}
       <h2>No timelines have been loaded yet.</h2>
     {% endfor %}

@@ -48,6 +48,11 @@ urlpatterns = [
         views.southern_railways_area_map,
         name="southern_railways_area_map",
     ),
+    path(
+        "southern_railways_area_map_nopython/",
+        views.southern_railways_area_map_nopython,
+        name="southern_railways_area_map_nopython",
+    ),
     # path("map_closed_lines/<str:geo_area>/", views.MapClosedLines.as_view(),name="map_closed_lines"),
     # path("heritage_sites/", views.HeritageSiteListView.as_view(), name="heritage_sites"),
     # path("heritage_site/<int:heritage_site_id>/", views.heritage_site, name="heritage_site"),

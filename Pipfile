@@ -34,6 +34,7 @@ requests-cache = "*"
 django = "*"
 openpyxl = "*"
 requests = "*"
+python-levenshtein = "*"
 
 [dev-packages]
 django-debug-toolbar = "*"

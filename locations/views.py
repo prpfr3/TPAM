@@ -1191,3 +1191,6 @@ class Trackmap(TemplateView):
         m.add_to(figure)
         figure.render()
         return {"map": figure, "title": f"Map of file {file}"}
+
+def southern_railways_area_map_nopython(request):
+    return render(request, "locations/southern_railways_area_map_nopython.html")

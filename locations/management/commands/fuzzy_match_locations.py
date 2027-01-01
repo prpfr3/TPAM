@@ -9,6 +9,8 @@ from locations.models import Location
 # To execute this command, use:
 # python manage.py fuzzy_match_locations <input_csv> <output_csv> [--input-column <input_column>] [--output-column <output_column>] [--score-column <score_column>] [--min-score <min_score>]
 
+# python manage.py fuzzy_match_locations "c:\\Users\\paulf\\OneDrive\\Documents\\Bluebell Railway\\Southern Railway Archive\\2611SRA IM all.csv" "c:\\Users\\paulf\\OneDrive\\Documents\\Bluebell Railway\\Southern Railway Archive\\2611SRA IM all_fuzzy_matched.csv"
+
 
 class Command(BaseCommand):
     help = "Fuzzy-match CSV location values against Location.name"

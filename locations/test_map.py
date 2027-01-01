@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -12,28 +13,50 @@ from locations.utils import create_folium_map, generate_storymap
 
 
 class MapLibreMapTests(SimpleTestCase):
+    def read_map_js(self):
+        js_path = Path(__file__).parent / "static" / "locations" / "maplibre_map.js"
+        return js_path.read_text(encoding="utf-8")
+
+    def read_map_css(self):
+        css_path = Path(__file__).parent / "static" / "locations" / "maplibre_map.css"
+        return css_path.read_text(encoding="utf-8")
+
     def test_map_uses_openfreemap_style_and_client_side_maplibre(self):
         map_html = create_folium_map([], [])
+        map_js = self.read_map_js()
 
-        self.assertIn("https://tiles.openfreemap.org/styles/liberty", map_html)
+        self.assertIn("https://tiles.openfreemap.org/styles/liberty", map_js)
         self.assertIn(
             "https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js", map_html
         )
-        self.assertIn("new maplibregl.Map", map_html)
-        self.assertIn("attributionControl: true", map_html)
-        self.assertNotIn("new maplibregl.AttributionControl", map_html)
-        self.assertNotIn("L.map(", map_html)
+        self.assertIn('src="/static/locations/maplibre_map.js"', map_html)
+        self.assertIn('type="application/json"', map_html)
+        self.assertIn('data-map-width="1500px"', map_html)
+        self.assertIn('data-map-height="650px"', map_html)
+        self.assertNotIn("<style>", map_html)
+        self.assertNotIn("<script>\n", map_html)
+        self.assertNotIn('style="', map_html)
+        self.assertIn('dataset.mapWidth', map_js)
+        self.assertIn('dataset.mapHeight', map_js)
+        self.assertIn("new maplibregl.Map", map_js)
+        self.assertIn("attributionControl: true", map_js)
+        self.assertIn("JSON.parse(dataElement.textContent)", map_js)
+        self.assertIn("currentScript.dataset.mapDataUrl", map_js)
+        self.assertIn('fetch(dataUrl, {cache: "no-store"})', map_js)
+        self.assertNotIn("new maplibregl.AttributionControl", map_js)
+        self.assertNotIn("L.map(", map_js)
 
     def test_map_fits_known_bounds_before_loading_without_animating(self):
         map_html = create_folium_map(
             [],
             [{"st_x": -1.5, "st_y": 52.0, "name": "Station"}],
         )
+        map_js = self.read_map_js()
 
-        fit_bounds = map_html.index("map.fitBounds(data.bounds")
-        load_handler = map_html.index('map.on("load"')
+        fit_bounds = map_js.index("map.fitBounds(data.bounds")
+        load_handler = map_js.index('map.on("load"')
         self.assertLess(fit_bounds, load_handler)
-        self.assertIn("animate: false", map_html[fit_bounds:load_handler])
+        self.assertIn("animate: false", map_js[fit_bounds:load_handler])
         self.assertIn('"bounds": [[-1.5, 52.0], [-1.5, 52.0]]', map_html)
 
     def test_initial_center_overrides_bounds_when_provided(self):
@@ -43,12 +66,13 @@ class MapLibreMapTests(SimpleTestCase):
             initial_center=(-1.8, 51.07),
             initial_zoom=6,
         )
+        map_js = self.read_map_js()
 
         self.assertIn('"initial_center": [-1.8, 51.07]', map_html)
         self.assertIn('"initial_zoom": 6', map_html)
-        self.assertIn("center: data.initial_center ||", map_html)
-        self.assertIn("zoom: data.initial_zoom || 13", map_html)
-        self.assertIn("if (data.bounds && !data.initial_center)", map_html)
+        self.assertIn("center: data.initial_center ||", map_js)
+        self.assertIn("zoom: data.initial_zoom || 13", map_js)
+        self.assertIn("if (data.bounds && !data.initial_center)", map_js)
 
     def test_map_renders_base_location_photo_tiles(self):
         map_html = create_folium_map(
@@ -59,53 +83,59 @@ class MapLibreMapTests(SimpleTestCase):
                 "photo_urls": ["https://example.com/photo-one.jpg"],
             },
         )
+        map_js = self.read_map_js()
+        map_css = self.read_map_css()
 
         self.assertIn(
             '"base_location_photos": ["https://example.com/photo-one.jpg"]',
             map_html,
         )
         self.assertIn(
-            'photoStrip.setAttribute("aria-label", ariaLabel)', map_html
+            'photoStrip.setAttribute("aria-label", ariaLabel)', map_js
         )
-        self.assertIn('"Base location photos"', map_html)
+        self.assertIn('"Base location photos"', map_js)
         self.assertIn(
-            "width: 216px; height: 144px; margin: 4px 4px 0 0;", map_html
+            "width: 216px;", map_css
         )
-        self.assertIn("background-size: 120% auto;", map_html)
+        self.assertIn("height: 144px;", map_css)
+        self.assertIn("margin: 4px 4px 0 0;", map_css)
+        self.assertIn("background-size: 120% auto;", map_css)
+        self.assertIn("border-radius: 20px 20px 0 0;", map_css)
+        self.assertIn("overflow: hidden;", map_css)
         self.assertIn(
-            "border-radius: 20px 20px 0 0; overflow: hidden;", map_html
+            "box-shadow: inset 0 0 58px -8px rgb(0, 0, 0);", map_css
         )
-        self.assertIn(
-            "box-shadow: inset 0 0 58px -8px rgb(0, 0, 0);", map_html
-        )
-        self.assertIn("height: 160px;", map_html)
-        self.assertIn("clear: both; display: block;", map_html)
-        self.assertIn("photoUrls.length * 220", map_html)
-        self.assertIn("background-color: rgba(0, 0, 0, 0.6);", map_html)
-        self.assertIn('document.createElement("dialog")', map_html)
-        self.assertIn('photoLightbox.showModal()', map_html)
-        self.assertIn('photoLightbox.close()', map_html)
-        self.assertIn('buyItLink.textContent = "Buy It"', map_html)
-        self.assertIn("southern-railways-archive.com/product/", map_html)
-        self.assertIn("photoIdMatch[1] + photoIdMatch[2]", map_html)
-        self.assertIn('tile.addEventListener("click"', map_html)
-        self.assertNotIn('tile.target = "_blank"', map_html)
+        self.assertIn("height: 160px;", map_css)
+        self.assertIn("clear: both;", map_css)
+        self.assertIn("display: block;", map_css)
+        self.assertIn("photoUrls.length * 220", map_js)
+        self.assertIn("background-color: rgba(0, 0, 0, 0.6);", map_css)
+        self.assertIn('document.createElement("dialog")', map_js)
+        self.assertIn('photoLightbox.showModal()', map_js)
+        self.assertIn('photoLightbox.close()', map_js)
+        self.assertIn('buyItLink.textContent = "Buy It"', map_js)
+        self.assertIn("southern-railways-archive.com/product/", map_js)
+        self.assertIn("photoIdMatch[1] + photoIdMatch[2]", map_js)
+        self.assertIn('tile.addEventListener("click"', map_js)
+        self.assertNotIn('tile.target = "_blank"', map_js)
 
     def test_location_details_open_in_styled_click_popups_without_tooltips(self):
         map_html = create_folium_map(
             [],
             [{"st_x": -1.0, "st_y": 51.0, "name": "Station", "notes": "Notes"}],
         )
+        map_js = self.read_map_js()
+        map_css = self.read_map_css()
 
-        self.assertIn('map.on("click", "locations-points"', map_html)
-        self.assertIn('map.on("click", "base-location-point"', map_html)
-        self.assertIn('className: "location-popup"', map_html)
-        self.assertIn("border: 2px solid #0e5323;", map_html)
-        self.assertIn("width: max-content;", map_html)
-        self.assertNotIn("tooltip_html", map_html)
-        self.assertNotIn("showTooltip", map_html)
-        self.assertNotIn('map.on("mouseenter", "locations-points"', map_html)
-        self.assertNotIn('map.on("mouseenter", "base-location-point"', map_html)
+        self.assertIn('map.on("click", "locations-points"', map_js)
+        self.assertIn('map.on("click", "base-location-point"', map_js)
+        self.assertIn('className: "location-popup"', map_js)
+        self.assertIn("border: 2px solid #0e5323;", map_css)
+        self.assertIn("width: max-content;", map_css)
+        self.assertNotIn("tooltip_html", map_js)
+        self.assertNotIn("showTooltip", map_js)
+        self.assertNotIn('map.on("mouseenter", "locations-points"', map_js)
+        self.assertNotIn('map.on("mouseenter", "base-location-point"', map_js)
 
     def test_location_name_link_opens_details_dialog_with_external_links(self):
         map_html = create_folium_map(
@@ -129,16 +159,17 @@ class MapLibreMapTests(SimpleTestCase):
             ],
             location_details_on_click=True,
         )
+        map_js = self.read_map_js()
 
         self.assertIn("location-details-link", map_html)
         self.assertIn('"location_details": {"42":', map_html)
-        self.assertIn('openLocationDetails(link.getAttribute("data-location-id"))', map_html)
-        self.assertIn("locationDetailsDialog.showModal()", map_html)
-        self.assertIn("notes.textContent = details.notes", map_html)
-        self.assertIn("encodeURIComponent(details.wikislug)", map_html)
-        self.assertIn("details.disused_stations_slug", map_html)
-        self.assertIn('"NLS Map 1900 Series"', map_html)
-        self.assertIn('"NLS Map 1944-1973 Series"', map_html)
+        self.assertIn('openLocationDetails(link.getAttribute("data-location-id"))', map_js)
+        self.assertIn("locationDetailsDialog.showModal()", map_js)
+        self.assertIn("notes.textContent = details.notes", map_js)
+        self.assertIn("encodeURIComponent(details.wikislug)", map_js)
+        self.assertIn("details.disused_stations_slug", map_js)
+        self.assertIn('"NLS Map 1900 Series"', map_js)
+        self.assertIn('"NLS Map 1944-1973 Series"', map_js)
 
     def test_map_can_highlight_and_center_on_clicked_locations(self):
         map_html = create_folium_map(
@@ -154,6 +185,7 @@ class MapLibreMapTests(SimpleTestCase):
             ],
             highlight_locations_on_click=True,
         )
+        map_js = self.read_map_js()
 
         self.assertIn('"highlight_locations_on_click": true', map_html)
         self.assertIn('"id": 42', map_html)
@@ -161,20 +193,20 @@ class MapLibreMapTests(SimpleTestCase):
             '"location_photos": {"42": ["https://example.com/location-photo.jpg"]}',
             map_html,
         )
-        self.assertIn('locationsSource.promoteId = "id"', map_html)
-        self.assertIn('["feature-state", "selected"]', map_html)
-        self.assertIn('"#D55E00"', map_html)
-        self.assertIn('"#0072B2"', map_html)
-        self.assertIn('"circle-radius": data.highlight_locations_on_click', map_html)
-        self.assertIn('"circle-stroke-width": data.highlight_locations_on_click', map_html)
-        self.assertIn('map.easeTo({', map_html)
-        self.assertIn('center: selectedFeature.geometry.coordinates', map_html)
+        self.assertIn('locationsSource.promoteId = "id"', map_js)
+        self.assertIn('["feature-state", "selected"]', map_js)
+        self.assertIn('"#D55E00"', map_js)
+        self.assertIn('"#0072B2"', map_js)
+        self.assertIn('"circle-radius": data.highlight_locations_on_click', map_js)
+        self.assertIn('"circle-stroke-width": data.highlight_locations_on_click', map_js)
+        self.assertIn('map.easeTo({', map_js)
+        self.assertIn('center: selectedFeature.geometry.coordinates', map_js)
         self.assertIn(
-            'data.location_photos[String(selectedFeature.id)] || []', map_html
+            'data.location_photos[String(selectedFeature.id)] || []', map_js
         )
-        self.assertIn('"Location photos"', map_html)
-        self.assertIn("Array.isArray(photoUrls)", map_html)
-        click_handler = map_html[map_html.index('map.on("click", "locations-points"'):]
+        self.assertIn('"Location photos"', map_js)
+        self.assertIn("Array.isArray(photoUrls)", map_js)
+        click_handler = map_js[map_js.index('map.on("click", "locations-points"'):]
         self.assertLess(
             click_handler.index(".addTo(map);"),
             click_handler.index("renderPhotoGallery(", click_handler.index(".addTo(map);")),
@@ -224,16 +256,18 @@ class MapLibreMapTests(SimpleTestCase):
                 {"st_x": 0, "st_y": 51.5, "name": "Nearby station"},
             ],
         )
+        map_js = self.read_map_js()
 
-        self.assertIn('"line-color": "#c94f1a"', map_html)
-        self.assertIn("locations-points", map_html)
-        self.assertIn("queryRenderedFeatures", map_html)
+        self.assertIn('"line-color": "#c94f1a"', map_js)
+        self.assertIn("locations-points", map_js)
+        self.assertIn("queryRenderedFeatures", map_js)
         self.assertIn("Nearby station", map_html)
-        self.assertIn('layerControlButton.textContent = "Layers"', map_html)
-        self.assertIn("font-weight: bold;", map_html)
-        self.assertIn("background-color: #0d6efd;", map_html)
-        self.assertNotIn('layerControlTitle.textContent = "Map layers"', map_html)
-        self.assertIn("setLayoutProperty", map_html)
+        self.assertIn('layerControlButton.textContent = "Layers"', map_js)
+        map_css = self.read_map_css()
+        self.assertIn("font-weight: bold;", map_css)
+        self.assertIn("background-color: #0d6efd;", map_css)
+        self.assertNotIn('layerControlTitle.textContent = "Map layers"', map_js)
+        self.assertIn("setLayoutProperty", map_js)
         self.assertIn("\\u003c/script>", map_html)
 
     def test_route_storymap_uses_the_tile_proxy(self):
@@ -437,6 +471,19 @@ class LoginRequiredMiddlewareTests(SimpleTestCase):
 
 
 class MapTemplateMenuTests(SimpleTestCase):
+    def test_nopython_page_loads_static_map_assets_and_saved_json(self):
+        rendered = render_to_string(
+            "locations/southern_railways_area_map_nopython.html", {}
+        )
+
+        self.assertIn('href="/static/locations/maplibre_map.css"', rendered)
+        self.assertIn(
+            'src="/static/locations/maplibre_map.js"', rendered
+        )
+        self.assertIn('data-map-data-url="/media/map_data.json"', rendered)
+        self.assertIn('data-map-id="southern-railways-area-map"', rendered)
+        self.assertNotIn("<script>\n", rendered)
+
     def test_map_page_hides_menu_for_anonymous_users(self):
         rendered = render_to_string(
             "locations/folium_map.html",
@@ -445,6 +492,7 @@ class MapTemplateMenuTests(SimpleTestCase):
 
         self.assertNotIn('<nav class="navbar', rendered)
         self.assertIn("Southern Railways Area Map", rendered)
+        self.assertIn('href="/static/locations/maplibre_map.css"', rendered)
 
     def test_map_page_keeps_menu_for_authenticated_users(self):
         rendered = render_to_string(

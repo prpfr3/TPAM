@@ -5,6 +5,7 @@ import requests
 
 import concurrent.futures
 from html import escape
+from pathlib import Path
 
 from django.http import HttpResponseRedirect
 from django.shortcuts import render
@@ -12,6 +13,7 @@ from django.urls import reverse, resolve
 from django.views import View
 from django.db import connection
 from django.conf import settings
+from django.templatetags.static import static
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
@@ -328,10 +330,6 @@ def create_folium_map(
     initial_zoom=13,
 ):
 
-    # def create_folium_map(
-    #     elrs, locations, base_location=None, height=650, width=1100, timeline=False
-    # ):
-
     bounding_box = None
 
     def format_date(date_str, fmt="%d-%m-%Y"):
@@ -442,6 +440,7 @@ def create_folium_map(
     if elrs:
         for elr in elrs:
             geojson_data = None
+            # If the ELR is a dictionary, check for 'features' or 'geojson' keys
             if isinstance(elr, dict):
                 if elr.get("features"):
                     geojson_data = elr
@@ -451,6 +450,7 @@ def create_folium_map(
             if not geojson_data:
                 continue
 
+            # Simplify and truncate the GeoJSON data to reduce size and improve performance
             try:
                 simplified = simplify_geojson_data(
                     geojson_data, tolerance=0.00001
@@ -461,6 +461,8 @@ def create_folium_map(
                 logger.error("Error processing ELR payload: %s", e, exc_info=True)
 
     base_feature = None
+
+    # If a base location is provided, add it to the map and extend the bounding box
     if (
         base_location
         and base_location.get("st_x") is not None
@@ -482,6 +484,7 @@ def create_folium_map(
         }
 
     location_features = []
+    # If locations are provided, add them to the map and extend the bounding box
     if locations:
         for loc in locations:
             if loc.get("st_x") is None or loc.get("st_y") is None:
@@ -562,578 +565,24 @@ def create_folium_map(
         "bounds": bounds,
     }
     map_data_json = json.dumps(map_data, ensure_ascii=True).replace("<", "\\u003c")
+
+    # map_data_file = Path(settings.MEDIA_ROOT) / "map_data.json"
+    # map_data_file.parent.mkdir(parents=True, exist_ok=True)
+    # map_data_file.write_text(map_data_json, encoding="utf-8")
+
     map_id = f"maplibre-{uuid4().hex}"
+    # Convert width and height to CSS strings
     width_css = f"{width}px" if isinstance(width, (int, float)) else width
     height_css = f"{height}px" if isinstance(height, (int, float)) else height
 
+    map_js_url = static("locations/maplibre_map.js")
     return f"""
         <div id="{map_id}" class="maplibre-map" role="application"
             aria-label="Interactive map"
-            style="position: relative; width: 100%; max-width: {width_css}; height: {height_css}; margin: 0 auto;">
+            data-map-width="{escape(str(width_css), quote=True)}"
+            data-map-height="{escape(str(height_css), quote=True)}">
         </div>
-        <style>
-            .maplibregl-popup.location-popup {{
-                max-width: min(530px, calc(100vw - 32px)) !important;
-            }}
-            .maplibregl-popup.location-popup .maplibregl-popup-content {{
-                box-sizing: border-box;
-                width: max-content;
-                max-width: min(530px, calc(100vw - 32px));
-                padding: 12px;
-                border: 2px solid #0e5323;
-                border-radius: 8px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
-            }}
-            .location-popup-content {{
-                display: inline-block;
-                width: max-content;
-                max-width: 500px;
-                overflow-wrap: anywhere;
-                white-space: normal;
-                font-size: 20px;
-                line-height: 1.5;
-            }}
-            .location-popup-content img {{
-                max-width: 100%;
-                height: auto;
-            }}
-            .location-popup-notes {{
-                max-width: 500px;
-                max-height: 500px;
-                margin-top: 8px;
-                overflow-y: auto;
-                text-align: justify;
-                overflow-wrap: anywhere;
-                white-space: normal;
-            }}
-            .location-photo-lightbox {{
-                box-sizing: border-box;
-                max-width: 96vw;
-                max-height: 96vh;
-                padding: 48px 12px 12px;
-                border: 0;
-                background: #111;
-            }}
-            .location-photo-lightbox::backdrop {{
-                background: rgba(0, 0, 0, 0.85);
-            }}
-            .location-photo-lightbox img {{
-                display: block;
-                max-width: calc(96vw - 24px);
-                max-height: calc(96vh - 60px);
-                object-fit: contain;
-            }}
-            .location-photo-lightbox button {{
-                position: absolute;
-                top: 8px;
-                right: 8px;
-                padding: 6px 10px;
-                border: 1px solid #fff;
-                color: #fff;
-                background: #333;
-                cursor: pointer;
-            }}
-            .location-photo-lightbox .photo-lightbox-buy {{
-                display: block;
-                width: max-content;
-                margin: 12px auto 0;
-                padding: 8px 16px;
-                border-radius: 4px;
-                color: #fff;
-                background: #0d6efd;
-                font-weight: bold;
-                text-decoration: none;
-            }}
-            .location-details-dialog {{
-                box-sizing: border-box;
-                width: min(650px, calc(100vw - 32px));
-                max-width: calc(100vw - 32px);
-                max-height: 85vh;
-                overflow-y: auto;
-                padding: 24px;
-                border: 0;
-                border-radius: 8px;
-                color: #222;
-                background: #fff;
-            }}
-            .location-details-dialog::backdrop {{
-                background: rgba(0, 0, 0, 0.65);
-            }}
-            .location-details-dialog img {{
-                display: block;
-                max-width: 100%;
-                max-height: 300px;
-                margin-bottom: 16px;
-                object-fit: contain;
-            }}
-            .location-details-dialog .location-detail-notes {{
-                margin-top: 16px;
-                white-space: pre-wrap;
-                overflow-wrap: anywhere;
-            }}
-            .location-details-dialog .location-detail-links {{
-                display: flex;
-                flex-wrap: wrap;
-                gap: 12px;
-                margin-top: 16px;
-            }}
-            .location-details-dialog .location-details-close {{
-                position: absolute;
-                top: 8px;
-                right: 8px;
-            }}
-        </style>
+        <script type="application/json" id="{map_id}-data">{map_data_json}</script>
         <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
-        <script>
-            (function () {{
-                const data = {map_data_json};
-                const map = new maplibregl.Map({{
-                    container: "{map_id}",
-                    style: "https://tiles.openfreemap.org/styles/liberty",
-                    center: data.initial_center || [-0.1276, 51.5072],
-                    zoom: data.initial_zoom || 13,
-                    attributionControl: true
-                }});
-                const mapContainer = document.getElementById("{map_id}");
-                const photoLightbox = document.createElement("dialog");
-                photoLightbox.className = "location-photo-lightbox";
-                photoLightbox.setAttribute("aria-label", "Photo viewer");
-                const lightboxImage = document.createElement("img");
-                const buyItLink = document.createElement("a");
-                buyItLink.className = "photo-lightbox-buy";
-                buyItLink.textContent = "Buy It";
-                buyItLink.target = "_blank";
-                buyItLink.rel = "noopener noreferrer";
-                buyItLink.hidden = true;
-                const lightboxCloseButton = document.createElement("button");
-                lightboxCloseButton.type = "button";
-                lightboxCloseButton.textContent = "Close";
-                lightboxCloseButton.addEventListener("click", function () {{
-                    photoLightbox.close();
-                }});
-                photoLightbox.addEventListener("click", function (event) {{
-                    if (event.target === photoLightbox) photoLightbox.close();
-                }});
-                photoLightbox.appendChild(lightboxCloseButton);
-                photoLightbox.appendChild(lightboxImage);
-                photoLightbox.appendChild(buyItLink);
-                document.body.appendChild(photoLightbox);
-
-                const locationDetailsDialog = document.createElement("dialog");
-                locationDetailsDialog.className = "location-details-dialog";
-                locationDetailsDialog.setAttribute(
-                    "aria-label",
-                    "Location details"
-                );
-                const locationDetailsCloseButton =
-                    document.createElement("button");
-                locationDetailsCloseButton.type = "button";
-                locationDetailsCloseButton.className = "location-details-close";
-                locationDetailsCloseButton.textContent = "Close";
-                locationDetailsCloseButton.addEventListener("click", function () {{
-                    locationDetailsDialog.close();
-                }});
-                const locationDetailsTitle = document.createElement("h2");
-                const locationDetailsContent = document.createElement("div");
-                locationDetailsDialog.appendChild(locationDetailsCloseButton);
-                locationDetailsDialog.appendChild(locationDetailsTitle);
-                locationDetailsDialog.appendChild(locationDetailsContent);
-                document.body.appendChild(locationDetailsDialog);
-
-                function openLocationDetails(locationId) {{
-                    const details = data.location_details[String(locationId)];
-                    if (!details) return;
-
-                    locationDetailsTitle.textContent =
-                        details.name || details.wikiname || "Location details";
-                    locationDetailsContent.replaceChildren();
-
-                    if (details.media_url) {{
-                        const image = document.createElement("img");
-                        image.src = details.media_url;
-                        image.alt = locationDetailsTitle.textContent;
-                        locationDetailsContent.appendChild(image);
-                    }}
-
-                    const fields = [
-                        ["Opened", details.opened],
-                        ["Closed", details.closed],
-                        ["Postcode", details.postcode],
-                        ["ATCO code", details.atcocode],
-                        ["TIPLOC code", details.tiploccode],
-                        ["CRS code", details.crscode],
-                        [
-                            "Longitude / latitude",
-                            details.st_x !== null && details.st_y !== null
-                                ? details.st_x + ", " + details.st_y
-                                : null
-                        ],
-                        [
-                            "Eastings / northings",
-                            details.easting !== null && details.northing !== null
-                                ? details.easting + ", " + details.northing
-                                : null
-                        ]
-                    ];
-                    fields.forEach(function (field) {{
-                        if (field[1] === null || field[1] === undefined || field[1] === "") {{
-                            return;
-                        }}
-                        const detail = document.createElement("p");
-                        const label = document.createElement("strong");
-                        label.textContent = field[0] + ": ";
-                        detail.appendChild(label);
-                        detail.appendChild(
-                            document.createTextNode(String(field[1]))
-                        );
-                        locationDetailsContent.appendChild(detail);
-                    }});
-
-                    if (details.notes) {{
-                        const notesHeading = document.createElement("h3");
-                        notesHeading.textContent = "Notes";
-                        const notes = document.createElement("div");
-                        notes.className = "location-detail-notes";
-                        notes.textContent = details.notes;
-                        locationDetailsContent.appendChild(notesHeading);
-                        locationDetailsContent.appendChild(notes);
-                    }}
-
-                    const links = [];
-                    if (details.wikislug) {{
-                        links.push([
-                            "Wikipedia",
-                            "https://en.wikipedia.org/wiki/" +
-                                encodeURIComponent(details.wikislug)
-                        ]);
-                    }}
-                    if (details.disused_stations_slug) {{
-                        links.push([
-                            "Disused Stations Website",
-                            "http://disused-stations.org.uk/" +
-                                details.disused_stations_slug
-                        ]);
-                    }}
-                    if (details.nls_url) {{
-                        links.push(["NLS Map 1900 Series", details.nls_url]);
-                    }}
-                    if (details.nls_url_1944_1973) {{
-                        links.push([
-                            "NLS Map 1944-1973 Series",
-                            details.nls_url_1944_1973
-                        ]);
-                    }}
-                    if (links.length) {{
-                        const linkList = document.createElement("div");
-                        linkList.className = "location-detail-links";
-                        links.forEach(function (linkInfo) {{
-                            const link = document.createElement("a");
-                            link.href = linkInfo[1];
-                            link.target = "_blank";
-                            link.rel = "noopener noreferrer";
-                            link.textContent = linkInfo[0];
-                            linkList.appendChild(link);
-                        }});
-                        locationDetailsContent.appendChild(linkList);
-                    }}
-
-                    locationDetailsDialog.showModal();
-                }}
-
-                mapContainer.addEventListener("click", function (event) {{
-                    const link = event.target.closest
-                        ? event.target.closest(".location-details-link")
-                        : null;
-                    if (!link || !mapContainer.contains(link)) return;
-                    event.preventDefault();
-                    openLocationDetails(link.getAttribute("data-location-id"));
-                }});
-
-                function openPhotoLightbox(photoUrl, index) {{
-                    lightboxImage.src = photoUrl;
-                    lightboxImage.alt = "Archive photo " + (index + 1);
-                    const photoIdMatch = photoUrl.match(
-                        /\/(\d+)\/(\d+)\.jpg(?:[?#].*)?$/i
-                    );
-                    if (
-                        photoIdMatch &&
-                        photoIdMatch[1].length === 3 &&
-                        photoIdMatch[2].length === 3
-                    ) {{
-                        buyItLink.href =
-                            "https://southern-railways-archive.com/product/" +
-                            photoIdMatch[1] + photoIdMatch[2] + "/";
-                        buyItLink.hidden = false;
-                    }} else {{
-                        buyItLink.removeAttribute("href");
-                        buyItLink.hidden = true;
-                    }}
-                    photoLightbox.showModal();
-                }}
-
-                let photoStrip = null;
-                function renderPhotoGallery(photoUrls, ariaLabel) {{
-                    if (photoStrip) photoStrip.remove();
-                    photoStrip = null;
-                    if (!Array.isArray(photoUrls) || !photoUrls.length) return;
-
-                    photoStrip = document.createElement("div");
-                    photoStrip.setAttribute("aria-label", ariaLabel);
-                    photoStrip.style.cssText =
-                        "position: absolute; bottom: 0; left: 0; right: 0; " +
-                        "z-index: 2; height: 160px; overflow-x: auto; " +
-                        "overflow-y: hidden;";
-                    const photoBar = document.createElement("div");
-                    photoBar.style.cssText =
-                        "clear: both; display: block; height: 160px; " +
-                        "width: " + (photoUrls.length * 220) + "px; " +
-                        "padding-right: 0; font-family: 'Roboto Condensed', sans-serif; " +
-                        "font-weight: 300; unicode-bidi: isolate; " +
-                        "background-color: rgba(0, 0, 0, 0.6);";
-                    photoUrls.forEach(function (photoUrl, index) {{
-                        const tile = document.createElement("button");
-                        tile.type = "button";
-                        tile.setAttribute(
-                            "aria-label",
-                            "View photo " + (index + 1)
-                        );
-                        tile.addEventListener("click", function () {{
-                            openPhotoLightbox(photoUrl, index);
-                        }});
-                        tile.style.cssText =
-                            "position: relative; display: block; float: left; " +
-                            "width: 216px; height: 144px; margin: 4px 4px 0 0; " +
-                            "padding: 0; border: 0; cursor: pointer; " +
-                            "background-image: url(" + JSON.stringify(photoUrl) + "); " +
-                            "background-position: 50% 50%; background-repeat: no-repeat; " +
-                            "background-size: 120% auto; " +
-                            "border-radius: 20px 20px 0 0; overflow: hidden; " +
-                            "box-shadow: inset 0 0 58px -8px rgb(0, 0, 0); " +
-                            "transition: all 0.3s ease; opacity: 1;";
-                        photoBar.appendChild(tile);
-                    }});
-                    photoStrip.appendChild(photoBar);
-                    mapContainer.appendChild(photoStrip);
-                }}
-                renderPhotoGallery(
-                    data.base_location_photos,
-                    "Base location photos"
-                );
-                if (data.bounds && !data.initial_center) {{
-                    map.fitBounds(data.bounds, {{
-                        padding: 40,
-                        maxZoom: 14,
-                        animate: false
-                    }});
-                }}
-                map.addControl(new maplibregl.NavigationControl());
-                map.addControl(new maplibregl.ScaleControl());
-                map.on("error", function (event) {{
-                    console.error("MapLibre map error:", event.error);
-                }});
-
-                map.on("load", function () {{
-                    if (data.routes.features.length) {{
-                        map.addSource("routes", {{ type: "geojson", data: data.routes }});
-                        map.addLayer({{
-                            id: "routes-line",
-                            type: "line",
-                            source: "routes",
-                            paint: {{
-                                "line-color": "#c94f1a",
-                                "line-width": 3,
-                                "line-opacity": 0.7
-                            }}
-                        }});
-                        // map.on("mouseenter", "routes-line", function () {{
-                        //     map.getCanvas().style.cursor = "pointer";
-                        //     map.setPaintProperty("routes-line", "line-color", "yellow");
-                        //     map.setPaintProperty("routes-line", "line-width", 6);
-                        // }});
-                        // map.on("mouseleave", "routes-line", function () {{
-                        //     map.getCanvas().style.cursor = "";
-                        //     map.setPaintProperty("routes-line", "line-color", "#c94f1a");
-                        //     map.setPaintProperty("routes-line", "line-width", 3);
-                        // }});
-                    }}
-
-                    if (data.locations.features.length) {{
-                        const locationsSource = {{
-                            type: "geojson",
-                            data: data.locations
-                        }};
-                        if (data.highlight_locations_on_click) {{
-                            locationsSource.promoteId = "id";
-                        }}
-                        map.addSource("locations", locationsSource);
-                        map.addLayer({{
-                            id: "locations-points",
-                            type: "circle",
-                            source: "locations",
-                            paint: {{
-                                "circle-color": [
-                                    "case",
-                                    ["boolean", ["feature-state", "selected"], false],
-                                    "#D55E00",
-                                    "#0072B2"
-                                ],
-                                "circle-radius": data.highlight_locations_on_click
-                                    ? [
-                                        "case",
-                                        ["boolean", ["feature-state", "selected"], false],
-                                        10,
-                                        7
-                                    ]
-                                    : 7,
-                                "circle-stroke-color": "#fff",
-                                "circle-stroke-width": data.highlight_locations_on_click
-                                    ? [
-                                        "case",
-                                        ["boolean", ["feature-state", "selected"], false],
-                                        3,
-                                        1
-                                    ]
-                                    : 1,
-                                "circle-opacity": 0.8
-                            }}
-                        }});
-
-                        let selectedLocationId = null;
-                        map.on("click", "locations-points", function (event) {{
-                            const features = map.queryRenderedFeatures(event.point, {{
-                                layers: ["locations-points"]
-                            }});
-                            if (!features.length) return;
-                            const selectedFeature = features[0];
-                            if (data.highlight_locations_on_click) {{
-                                if (selectedLocationId !== null) {{
-                                    map.setFeatureState(
-                                        {{ source: "locations", id: selectedLocationId }},
-                                        {{ selected: false }}
-                                    );
-                                }}
-                                selectedLocationId = selectedFeature.id;
-                                map.setFeatureState(
-                                    {{ source: "locations", id: selectedLocationId }},
-                                    {{ selected: true }}
-                                );
-                                map.easeTo({{
-                                    center: selectedFeature.geometry.coordinates
-                                }});
-                            }}
-                            const popupHtml = features
-                                .map(function (feature) {{
-                                    return feature.properties.popup_html;
-                                }})
-                                .filter(Boolean)
-                                .join("<hr>");
-                            new maplibregl.Popup({{
-                                className: "location-popup",
-                                maxWidth: "530px"
-                            }})
-                                .setLngLat(features[0].geometry.coordinates)
-                                .setHTML(popupHtml)
-                                .addTo(map);
-                            if (data.highlight_locations_on_click) {{
-                                renderPhotoGallery(
-                                    data.location_photos[String(selectedFeature.id)] || [],
-                                    "Location photos"
-                                );
-                            }}
-                        }});
-                    }}
-
-                    if (data.base_location.features.length) {{
-                        map.addSource("base-location", {{
-                            type: "geojson",
-                            data: data.base_location
-                        }});
-                        map.addLayer({{
-                            id: "base-location-point",
-                            type: "circle",
-                            source: "base-location",
-                            paint: {{
-                                "circle-radius": 8,
-                                "circle-color": "#D55E00",
-                                "circle-stroke-color": "#fff",
-                                "circle-stroke-width": 2
-                            }}
-                        }});
-                        map.on("click", "base-location-point", function (event) {{
-                            const feature = event.features[0];
-                            new maplibregl.Popup({{
-                                className: "location-popup",
-                                maxWidth: "530px"
-                            }})
-                                .setLngLat(feature.geometry.coordinates)
-                                .setHTML(feature.properties.popup_html)
-                                .addTo(map);
-                        }});
-                    }}
-
-                    const layerControlElement = document.createElement("div");
-                    layerControlElement.className =
-                        "maplibregl-ctrl maplibregl-ctrl-group";
-                    const layerControlButton = document.createElement("button");
-                    layerControlButton.type = "button";
-                    layerControlButton.textContent = "Layers";
-                    layerControlButton.title = "Choose map layers";
-                    layerControlButton.setAttribute("aria-label", "Choose map layers");
-                    layerControlButton.setAttribute("aria-expanded", "false");
-                    layerControlButton.style.cssText =
-                        "width: auto; padding: 0 10px; font-weight: bold; " +
-                        "color: #fff; background-color: #0d6efd;";
-                    const layerMenu = document.createElement("div");
-                    layerMenu.style.cssText =
-                        "display: none; padding: 8px 10px; min-width: 150px; font-size: 13px;";
-                    layerControlButton.addEventListener("click", function () {{
-                        const isOpen = layerMenu.style.display === "none";
-                        layerMenu.style.display = isOpen ? "block" : "none";
-                        layerControlButton.setAttribute("aria-expanded", String(isOpen));
-                    }});
-                    layerControlElement.appendChild(layerControlButton);
-                    layerControlElement.appendChild(layerMenu);
-
-                    let hasSelectableLayers = false;
-
-                    function addLayerToggle(labelText, layerId) {{
-                        if (!map.getLayer(layerId)) return;
-                        const label = document.createElement("label");
-                        label.style.cssText =
-                                "display: flex; align-items: center; gap: 3px; margin-top: 3px; cursor: pointer;";
-                        const checkbox = document.createElement("input");
-                        checkbox.type = "checkbox";
-                        checkbox.checked = true;
-                        checkbox.addEventListener("change", function () {{
-                                map.setLayoutProperty(
-                                    layerId,
-                                    "visibility",
-                                    checkbox.checked ? "visible" : "none"
-                                );
-                        }});
-                        label.appendChild(checkbox);
-                        label.appendChild(document.createTextNode(labelText));
-                        layerMenu.appendChild(label);
-                        hasSelectableLayers = true;
-                    }}
-
-                    addLayerToggle("Routes", "routes-line");
-                    addLayerToggle(
-                        "Locations (" + data.locations.features.length + ")",
-                        "locations-points"
-                    );
-                    addLayerToggle("Base location", "base-location-point");
-                    if (hasSelectableLayers) {{
-                        map.addControl({{
-                                onAdd: function () {{
-                                    return layerControlElement;
-                                }},
-                                onRemove: function () {{
-                                    layerControlElement.remove();
-                                }}
-                        }}, "top-right");
-                    }}
-                }});
-            }})();
-        </script>
+        <script src="{map_js_url}" data-map-id="{map_id}"></script>
     """

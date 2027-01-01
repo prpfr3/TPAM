@@ -9,7 +9,7 @@ from urllib.parse import urljoin, urlparse
 
 
 def storymaps(request):
-    storymaps = SlideHeader.objects.order_by("text_headline")
+    storymaps = SlideHeader.objects.order_by("title")
     paginator = Paginator(storymaps, 20)
     page = request.GET.get("page")
     try:
@@ -23,7 +23,7 @@ def storymaps(request):
 
 
 def timelines(request):
-    timelines = TimelineSlideHeader.objects.order_by("text_headline")
+    timelines = TimelineSlideHeader.objects.order_by("title")
 
     paginator = Paginator(timelines, 20)
     page = request.GET.get("page")
@@ -53,7 +53,7 @@ def carousels(request):
 
 def get_text_content(obj):
     """Return headline and text from post_fk, Wikipedia, or model fields."""
-    text = {"headline": obj.text_headline or None, "text": None}
+    text = {"headline": obj.title or None, "text": None}
 
     if getattr(obj, "post_fk", None):
         text["headline"] = obj.post_fk.title
@@ -73,12 +73,14 @@ def get_text_content(obj):
     return text
 
 
-def get_media_dict(obj, use_absolute_url=False):
-    """Builds a media dictionary, converting URLs if needed."""
-    media_url = obj.media_url
-    if use_absolute_url and media_url:
-        if not bool(urlparse(media_url).netloc):  # relative path
-            media_url = urljoin(settings.MEDIA_URL, media_url)
+def get_media_dict(obj):
+    media_url = None
+
+    if obj.media_file:
+        media_url = obj.media_file.url
+
+    elif obj.media_url:
+        media_url = obj.media_url
 
     return {
         "url": media_url,
@@ -87,7 +89,7 @@ def get_media_dict(obj, use_absolute_url=False):
     }
 
 
-def build_slide(slide):
+def build_storymap_slide(slide):
     """Builds a standard storymap slide dictionary."""
     slide_dict = {
         "background": {"url": slide.background},
@@ -99,6 +101,7 @@ def build_slide(slide):
         "media": get_media_dict(slide),
         "text": get_text_content(slide),
     }
+
     return slide_dict
 
 
@@ -130,7 +133,7 @@ def storymap(request, slug):
     }
 
     slide_list = [first_slide]
-    slide_list.extend(build_slide(slide) for slide in slides)
+    slide_list.extend(build_storymap_slide(slide) for slide in slides)
 
     storymap_dict = {
         "storymap": {

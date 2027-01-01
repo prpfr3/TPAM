@@ -1,8 +1,17 @@
 from unittest.mock import Mock, patch
 
 from django.test import RequestFactory, SimpleTestCase
+from tinymce.widgets import TinyMCE
 
+from storymaps.forms import SlideAdminForm
 from storymaps.views import proxy_tile
+
+
+class SlideAdminFormTests(SimpleTestCase):
+    def test_text_field_uses_tinymce(self):
+        form = SlideAdminForm()
+
+        self.assertIsInstance(form.fields["text"].widget, TinyMCE)
 
 
 class TileProxyTests(SimpleTestCase):

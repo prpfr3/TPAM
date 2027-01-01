@@ -1,0 +1,29 @@
+﻿{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Southern Railways Area Map</title>
+    <link href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css" rel="stylesheet">
+    <link href="{% static 'locations/maplibre_map.css' %}" rel="stylesheet">
+  </head>
+  <body class="southern-railways-nopython-page">
+    <h1 class="southern-railways-nopython-title">Southern Railways Area Map</h1>
+    <div
+      id="southern-railways-area-map"
+      class="maplibre-map"
+      role="application"
+      aria-label="Interactive Southern Railways area map"
+      data-map-width="100%"
+      data-map-height="calc(100vh - 3rem)"
+    ></div>
+    <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
+    <script
+      src="{% static 'locations/maplibre_map.js' %}"
+      data-map-id="southern-railways-area-map"
+      data-map-data-url="/media/map_data.json"
+    ></script>
+  </body>
+</html>
+

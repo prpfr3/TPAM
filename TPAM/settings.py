@@ -146,7 +146,7 @@ MAP_TILE_SUBDOMAINS = "abc"
 MAP_TILE_PROVIDER = "osm"
 MAP_TILE_API_KEY = None
 
-MEDIA_ROOT = os.path.join(BASE_DIR, "media")
+MEDIA_ROOT = Path(r"C:\Users\paulf\OneDrive\Pictures")
 MEDIA_URL = "/media/"
 
 TINYMCE_DEFAULT_CONFIG = {
@@ -344,5 +344,3 @@ else:  # DEVELOPMENT SETTINGS
             "PORT": "5432",
         }
     }
-
-

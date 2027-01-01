@@ -1,7 +1,9 @@
 ﻿{% extends "../mainmenu/base.html" %}
+{% load static %}
 
 {% block head %}
 <link href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css" rel="stylesheet">
+<link href="{% static 'locations/maplibre_map.css' %}" rel="stylesheet">
 <style>
   .folium-map-wrapper {
     width: 100%;
