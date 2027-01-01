@@ -1,6 +1,7 @@
 from django.http import JsonResponse
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db.models import Q
 from django.views.decorators.csrf import csrf_exempt
 
 from rest_framework import generics, permissions, status
@@ -12,14 +13,15 @@ from rest_framework.views import APIView  # For Class Based Views
 
 from people.models import Person
 from companies.models import Manufacturer
-from .serializers import ManufacturerSerializer, PersonSerializer
+from locations.models import Location
+from .serializers import ManufacturerSerializer, PersonSerializer, LocationSerializer
 
 from rest_framework.decorators import authentication_classes, permission_classes
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.permissions import IsAuthenticated
 
 
-@api_view(["GET", "PUT", "DELETE"])
+@api_view(["GET"])
 @authentication_classes([TokenAuthentication])
 @permission_classes([IsAuthenticated])
 def manufacturer(request, string):
@@ -48,20 +50,35 @@ def manufacturer(request, string):
             status=status.HTTP_405_METHOD_NOT_ALLOWED,
         )
 
-    if request.method == "PUT":
-        manufacturer = Manufacturer.objects.get(pk=string)
-        serializer = ManufacturerSerializer(manufacturer, data=request.data)
 
-        if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data)
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def location(request, string):
+    matching_locations = list(
+        Location.objects.filter(
+            Q(name__icontains=string)
+            | Q(wikiname__icontains=string)
+            | Q(namealt__icontains=string)
+        ).order_by("name", "wikiname")
+    )
 
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    if not matching_locations:
+        return Response(
+            {"error": "No locations found with the given name"},
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
-    if request.method == "DELETE":
-        post = Manufacturer.objects.get(pk=pk)
-        post.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
+    return Response(
+        [
+            {
+                "id": matching_location.pk,
+                "name": matching_location.display_name,
+                "wikislug": matching_location.wikislug,
+            }
+            for matching_location in matching_locations
+        ]
+    )
 
 
 """
@@ -126,13 +143,8 @@ def login(request):
 
 """
 To make a token based API call:-
-curl http://localhost:8000/api/manufacturer/ -H "Authorization: Token 00cee603ce74d1f0c9708500eee814c72215778a"
+curl http://localhost:8000/api/manufacturers/ -H "Authorization: Token 00cee603ce74d1f0c9708500eee814c72215778a"
 """
-# class Manufacturers(generics.ListAPIView):
-#     queryset = Manufacturer.objects.all()
-#     serializer_class = ManufacturerSerializer
-#     # Following will ensure a good error message when the user has not signed in
-#     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
 
 # Class Based View from https://www.django-rest-framework.org/tutorial/3-class-based-views/
@@ -189,6 +201,26 @@ def persons(request):
 
     if request.method == "POST":
         serializer = PersonSerializer(data=request.data)
+
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(["GET", "POST"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def locations(request):
+
+    if request.method == "GET":
+        locations = Location.objects.all()
+        serializer = LocationSerializer(locations, many=True)
+        return Response(serializer.data)
+
+    if request.method == "POST":
+        serializer = LocationSerializer(data=request.data)
 
         if serializer.is_valid():
             serializer.save()

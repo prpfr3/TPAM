@@ -9,7 +9,9 @@ urlpatterns = [
     path('login/', views.login),
     # path('manufacturers/', views.Manufacturers.as_view(), name='manufacturers'),
     path('manufacturers/', views.manufacturers, name='manufacturers'),
+    path('locations/', views.locations, name='locations'),
     path('manufacturer/<str:string>', views.manufacturer, name='manufacturer'),
+    path('location/<str:string>', views.location, name='location'),
     path('persons/', views.persons, name='persons'),
     ]
 

@@ -9,9 +9,6 @@ class LoginRequiredMiddleware:
 
     def __call__(self, request):
 
-        print("MIDDLEWARE PATH:", request.path, flush=True)
-        print("MIDDLEWARE USER:", request.user, flush=True)
-
         if not request.user.is_authenticated:
             try:
                 # Include the namespace for the login route
